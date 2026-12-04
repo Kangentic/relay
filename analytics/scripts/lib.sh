@@ -48,7 +48,10 @@ storage_box_ssh() {
   user="$(env_value STORAGE_BOX_USER)"
   host="$(env_value STORAGE_BOX_HOST)"
   [ -n "$user" ] && [ -n "$host" ] || fail "STORAGE_BOX_USER and STORAGE_BOX_HOST must be set in $ANALYTICS_ENV_FILE"
-  ssh -p 23 \
+  # -n: never read stdin. backup.sh calls this inside a `while read` loop over a listing, and
+  # without it the first `rm` swallowed the rest of the listing (measured: one of two expired
+  # dumps removed).
+  ssh -n -p 23 \
     -i "$ANALYTICS_SECRETS_DIR/storagebox_ed25519" \
     -o UserKnownHostsFile="$ANALYTICS_SECRETS_DIR/storagebox_known_hosts" \
     -o StrictHostKeyChecking=yes \
