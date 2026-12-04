@@ -7,10 +7,14 @@
 #
 # A deploy never updates this file, so a compromised analytics pipeline cannot rewrite its own
 # leash. It is the relay's wrapper (infra/hetzner/cloud-init.yaml) cut down to what analytics
-# needs, and it reaches nothing of the relay's: /opt/relay is not named anywhere below.
+# needs: /opt/relay is not named anywhere below. The leash is which commits can run, not what
+# they can do. deploy.sh runs as the deploy user, which the relay shares (docker group,
+# passwordless sudo), so what keeps a deploy off the relay is that it can only run a commit on
+# main, which is reviewed, or one an operator already put in the clone.
 #
 #   deploy <git-sha>
-#     Checks out that exact commit in /opt/analytics/src and runs analytics/deploy/deploy.sh.
+#     Checks out that exact commit in /opt/analytics/src and runs analytics/deploy/deploy.sh. The
+#     commit must already be in the clone or be on origin's main.
 #
 #   write-secret <name>
 #     Reads stdin and writes it to a fixed path from a four-entry allowlist, so this cannot
@@ -36,9 +40,15 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     fi
     cd /opt/analytics/src
     # A commit the clone already holds (an operator can deliver one with a git bundle before it
-    # reaches GitHub) needs no fetch; anything else comes from origin.
+    # reaches GitHub) needs no fetch. Anything else must arrive with origin's main. Fetching the
+    # sha itself would take any commit GitHub serves, the head of a pull request from a fork
+    # included, and run its deploy.sh here.
     if ! git cat-file -e "$git_sha^{commit}" 2>/dev/null; then
-      git fetch --quiet origin "$git_sha"
+      git fetch --quiet origin main
+      if ! git cat-file -e "$git_sha^{commit}" 2>/dev/null; then
+        echo "refused: $git_sha is not on origin's main" >&2
+        exit 1
+      fi
     fi
     git checkout --quiet --detach "$git_sha"
     exec /opt/analytics/src/analytics/deploy/deploy.sh

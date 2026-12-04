@@ -28,7 +28,7 @@ set -euo pipefail
 : "${RELAY_DEPLOY_USER:=deploy}"
 : "${RELAY_DOMAIN:=kangentic.com}"
 # The analytics stack (analytics/README.md) shares this box but not its deploy key: its own CI
-# key is forced to its own wrapper, which can do nothing to the relay. Set the file to `none`
+# key is forced to its own wrapper, which deploys only commits on main. Set the file to `none`
 # only to drop that key on purpose (analytics retired); a missing file is refused when the box
 # already carries the key, since rewriting authorized_keys without it would cut analytics off.
 : "${RELAY_ANALYTICS_CI_PUBKEY_FILE:=./analytics-ci-deploy.pub}"

@@ -68,6 +68,10 @@ current_step="pruning old dumps"
 # script writes are ever deleted.
 cutoff_stamp="$(date -u -d "$BACKUP_RETENTION_DAYS days ago" +%Y%m%dT%H%M%SZ)"
 remote_removed=0
+# Both listings are assignments, never a process substitution: bash drops a process substitution's
+# exit status, so a failed listing would prune nothing behind a success ping. As an assignment it
+# fails the run, and the /fail ping carries this step.
+remote_listing="$(storage_box_ssh ls -1 "$remote_directory")"
 while IFS= read -r remote_name; do
   case "$remote_name" in
     umami-????????T??????Z.dump|umami-????????T??????Z.dump.partial) ;;
@@ -79,8 +83,9 @@ while IFS= read -r remote_name; do
     storage_box_ssh rm "$remote_directory/$remote_name"
     remote_removed=$((remote_removed + 1))
   fi
-done < <(storage_box_ssh ls -1 "$remote_directory")
-remote_count="$(storage_box_ssh ls -1 "$remote_directory" | grep -c '^umami-.*\.dump$' || true)"
+done <<< "$remote_listing"
+remaining_listing="$(storage_box_ssh ls -1 "$remote_directory")"
+remote_count="$(printf '%s\n' "$remaining_listing" | grep -c '^umami-.*\.dump$' || true)"
 log "Storage Box: $remote_count dumps kept, $remote_removed older than $BACKUP_RETENTION_DAYS days removed"
 
 find "$backup_directory" -maxdepth 1 -name 'umami-*.dump.partial' -mmin +60 -delete

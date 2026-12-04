@@ -8,7 +8,7 @@
 -- Read-only three ways: the role holds SELECT and nothing else, every transaction it opens is
 -- read-only, and it cannot read the tables that hold credentials (password hashes, API key
 -- hashes, two-factor secrets). Queries time out after a minute so a runaway one cannot sit on
--- the database's 176 MiB for long.
+-- the database's 192 MiB for long.
 \set ON_ERROR_STOP on
 \getenv reader_password ANALYTICS_READER_PASSWORD
 \if :{?reader_password}
