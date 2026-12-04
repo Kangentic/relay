@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-04
+
+**Deploy note:** the release's version bump in `package.json` trips the deploy's skip gate, so the
+relay container is recreated once: live sessions drop and reconnect. Nothing else about the relay
+changes. The analytics stack in `analytics/` is not part of the relay's image or its deploy: it is
+already running on the box, and this release does not restart it.
+
 ### Added
 
 - **Umami analytics on the relay box, behind a memory fence (`analytics/`).** Kangentic's own
