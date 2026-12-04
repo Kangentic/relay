@@ -4,7 +4,8 @@
 #   restore.sh --check [dump-name]   restore into a scratch database, compare its row counts with
 #                                    the dump's own, drop it. Live data is untouched.
 #   restore.sh --live [dump-name]    replace the live database with the dump. Stops Umami (and the
-#                                    tunnel) for the duration, then starts them again.
+#                                    tunnel) for the duration, then starts them again, also when
+#                                    a step fails.
 #
 # dump-name is a file name such as umami-20261204T031700Z.dump. Without it, the newest dump on
 # the Storage Box. A dump already on the volume is used as is; otherwise it is fetched first.
@@ -70,11 +71,36 @@ if [ "$mode" = --check ]; then
 fi
 
 # --live
+# Worked out before the stop, so a restart from the exit trap below starts the same services with
+# the same label hash as the success path.
+ANALYTICS_LABELS_SHA="$(sha256sum "$script_dir/../umami/en-GB.json" | cut -c1-64)"
+export ANALYTICS_LABELS_SHA
+services=(umami)
+if [ -s "$ANALYTICS_SECRETS_DIR/tunnel-token" ]; then
+  services+=(tunnel)
+fi
+
+# An EXIT trap, not ERR: every step below runs inside a function (compose_jobs, count_rows), and
+# bash runs no ERR trap for a failure inside a function unless errtrace is on, so an ERR trap here
+# never fired. Whatever failed, the database is whole: --single-transaction leaves it either as it
+# was or fully restored. So Umami comes back up either way, on whichever of the two it holds.
+restore_committed=false
+restart_after_failure() {
+  local exit_code=$?
+  [ "$exit_code" -ne 0 ] || return 0
+  if [ "$restore_committed" = true ]; then
+    log "the dump was restored, but a later step failed (exit $exit_code); starting ${services[*]} again"
+  else
+    log "the dump was not restored (exit $exit_code), so the live database is unchanged; starting ${services[*]} again"
+  fi
+  compose up -d "${services[@]}" || log "could not start ${services[*]}; run /opt/analytics/src/analytics/deploy/deploy.sh"
+}
+trap restart_after_failure EXIT
+
 log "stopping umami and the tunnel"
 compose stop umami tunnel
-trap 'log "restore failed; Umami is still stopped. Fix the cause and re-run, or start it with: compose up -d umami tunnel"' ERR
 compose_jobs jobs pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction -d umami "/backups/$dump_name"
-trap - ERR
+restore_committed=true
 log "restored $dump_name"
 count_rows umami
 
@@ -84,11 +110,6 @@ if [ -n "$ANALYTICS_READER_PASSWORD" ]; then
   compose_jobs -e ANALYTICS_READER_PASSWORD jobs psql -q -v ON_ERROR_STOP=1 -f /sql/reader-role.sql
 fi
 
-ANALYTICS_LABELS_SHA="$(sha256sum "$script_dir/../umami/en-GB.json" | cut -c1-64)"
-export ANALYTICS_LABELS_SHA
-services=(umami)
-if [ -s "$ANALYTICS_SECRETS_DIR/tunnel-token" ]; then
-  services+=(tunnel)
-fi
 compose up -d "${services[@]}"
+trap - EXIT
 log "started ${services[*]}; check health with: docker ps --filter label=com.docker.compose.project=analytics"

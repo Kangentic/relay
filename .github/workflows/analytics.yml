@@ -11,9 +11,10 @@ name: Analytics
 #
 # deploy runs on a push to main that touches analytics/ (and by hand from main). Its environment,
 # `analytics`, deploys from main only and holds the only credentials this needs: the analytics
-# CI key (forced on the box to /opt/analytics/bin/ci-deploy-wrapper.sh, which can do nothing to
-# the relay), the box's address and host key, and the analytics secrets. It holds no Hetzner
-# token and none of the relay's secrets.
+# CI key (forced on the box to /opt/analytics/bin/ci-deploy-wrapper.sh, which deploys only a
+# commit on main or one already in its clone; that commit's deploy.sh runs as the deploy user the
+# relay shares, so main's review is what keeps it off the relay), the box's address and host key,
+# and the analytics secrets. It holds no Hetzner token and none of the relay's secrets.
 on:
   pull_request:
     paths:
@@ -80,9 +81,11 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
 
-      # Every secret is redelivered on every deploy and overwrites what the box holds, so the
-      # analytics environment is the one place they live. UMAMI_APP_SECRET seeds every session
-      # id: never rotate it, or every install counts as a new user from that moment.
+      # The .env is redelivered on every deploy and overwrites what the box holds, so the
+      # analytics environment is the one place its values live. The three files after it are
+      # written only when their secret is set: emptying one later leaves the box's copy
+      # (analytics/README.md, "Deploy"). UMAMI_APP_SECRET seeds every session id: never rotate
+      # it, or every install counts as a new user from that moment.
       - name: Deliver secrets to the box
         env:
           DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}

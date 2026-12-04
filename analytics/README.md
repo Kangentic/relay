@@ -41,7 +41,7 @@ The relay and the phones on it must never notice analytics. What holds that:
 | A relay deploy removes analytics | The relay's deploy runs `up --remove-orphans` and its rollback on compose project `compose`. Analytics is project `analytics` (`name:` in `compose.yml`), so none of its containers is an orphan of the relay's. |
 | A relay deploy restarts analytics | The relay's deploy never names an analytics service, and its skip gate diffs only the relay's own paths (`Dockerfile`, `package*.json`, `tsconfig*`, `src`, `infra/compose`), so a change under `analytics/` never recreates the relay either. |
 | The relay's image prune deletes a running analytics image | `docker image prune -af --filter until=168h` removes only images no container uses, running or stopped. Measured in a throwaway `docker:27-dind`: an image used by a running container and one used by a stopped container both survived; an unused one went. The one gap: an image pulled by an analytics deploy but not yet started could be pruned in the seconds between, and `compose up` then pulls it again. |
-| An analytics deploy touches the relay | `deploy/deploy.sh` drives project `analytics` only and never prunes, never formats a disk, never loads a module or writes a sysctl. Its CI key is forced to its own wrapper, which knows only `/opt/analytics`. |
+| An analytics deploy touches the relay | `deploy/deploy.sh` drives project `analytics` only and never prunes, never formats a disk, never loads a module or writes a sysctl. Its CI key is forced to its own wrapper, which knows only `/opt/analytics` and deploys only a commit on main or one already in the clone. That is the real leash: `deploy.sh` runs as the deploy user the relay shares (docker group, passwordless sudo), so a commit that reaches main is trusted with the box. |
 | Analytics eats the relay's memory | The fence below: hard caps without swap, `oom_score_adj` 1000 on every analytics container, so the kernel picks analytics first if the host ever runs short. |
 | Analytics eats the relay's CPU | `cpus` 0.5 / 0.5 / 0.25 and `cpu_shares` 256 against the relay's 1024. |
 | Analytics fills the relay's disk | Postgres lives on the volume, never the root disk: the data bind has `create_host_path: false`, so a volume that failed to mount stops Postgres instead of letting it start empty on `/`. Logs rotate at 10 MB x 3. The nightly backup fails (and alarms) above 80% on either disk. |
@@ -206,7 +206,7 @@ Done once; a rebuild follows "Rebuilding the box" instead.
 | `UMAMI_APP_SECRET` | secret | Seeds session ids. Never rotate |
 | `ANALYTICS_DB_PASSWORD` | secret | Postgres `umami` role |
 | `ANALYTICS_READER_PASSWORD` | secret | Postgres `umami_reader` role (read-only SQL) |
-| `CF_TUNNEL_TOKEN` | secret | The `analytics` tunnel's token; empty keeps the tunnel down |
+| `CF_TUNNEL_TOKEN` | secret | The `analytics` tunnel's token. Empty until its first delivery keeps the tunnel down; emptying it later does not (see "Deploy") |
 | `STORAGE_BOX_SSH_KEY` | secret | Private half of `analytics-storagebox` |
 | `STORAGE_BOX_KNOWN_HOSTS` | secret | `ssh-keyscan -p 23` of the Storage Box |
 | `ANALYTICS_HEALTHCHECKS_PING_URL` | secret | The backup's dead-man check |
@@ -222,8 +222,8 @@ optionally, `ANALYTICS_PUBLIC_HOSTNAME`.
 
 Automatic: a push to main that touches `analytics/` (or `.github/workflows/analytics.yml`) runs the
 check job, then the deploy job. By hand: run the Analytics workflow from main. Each deploy
-redelivers every secret (the box's `.env` is overwritten, so edit secrets in GitHub, never on the
-box), then the wrapper checks out the exact commit and runs `deploy/deploy.sh`, which:
+overwrites the box's `.env` from the GitHub secrets (so edit secrets in GitHub, never on the box),
+then the wrapper checks out the exact commit and runs `deploy/deploy.sh`, which:
 
 1. refuses to go on unless `/mnt/analytics` is a mounted volume (it mounts it from `/etc/fstab`
    if the line is there, and never formats anything);
@@ -233,6 +233,12 @@ box), then the wrapper checks out the exact commit and runs `deploy/deploy.sh`, 
    otherwise (there is no automatic rollback: a failed analytics deploy affects only analytics;
    revert the commit or redeploy the previous one);
 5. applies the read-only role, so a rotated reader password lands.
+
+The tunnel token and the Storage Box key and known hosts are files, written only when their secret
+is set, so emptying one of those secrets later leaves the box's copy in place. A deploy also never
+stops a running tunnel (`up` names only the services it starts). To take analytics off the public
+hostname: empty `CF_TUNNEL_TOKEN`, then on the box remove `/opt/analytics/secrets/tunnel-token`
+and run `docker compose --env-file /opt/analytics/.env -f /opt/analytics/src/analytics/compose.yml stop tunnel`.
 
 ## Upgrade
 

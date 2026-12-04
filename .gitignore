@@ -17,4 +17,8 @@ kangentic.local.json
 *.key
 relay-ci-deploy
 relay-ci-deploy.pub
+analytics-ci-deploy
+analytics-ci-deploy.pub
+analytics-storagebox
+analytics-storagebox.pub
 .secrets-local/
