@@ -1,0 +1,12 @@
+# Installed and enabled by analytics/deploy/deploy.sh. Persistent: a run missed while the box was
+# down happens at the next boot.
+[Unit]
+Description=Kangentic analytics: nightly backup
+
+[Timer]
+OnCalendar=*-*-* 03:17:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

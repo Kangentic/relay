@@ -27,6 +27,13 @@ set -euo pipefail
 : "${RELAY_REPO_URL:=https://github.com/Kangentic/relay.git}"
 : "${RELAY_DEPLOY_USER:=deploy}"
 : "${RELAY_DOMAIN:=kangentic.com}"
+# The analytics stack (analytics/README.md) shares this box but not its deploy key: its own CI
+# key is forced to its own wrapper, which can do nothing to the relay. Set the file to `none`
+# only to drop that key on purpose (analytics retired); a missing file is refused when the box
+# already carries the key, since rewriting authorized_keys without it would cut analytics off.
+: "${RELAY_ANALYTICS_CI_PUBKEY_FILE:=./analytics-ci-deploy.pub}"
+: "${RELAY_ANALYTICS_VOLUME_NAME:=analytics-data}"
+: "${RELAY_ANALYTICS_MOUNT:=/mnt/analytics}"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -130,9 +137,21 @@ restrict_ci_deploy_key() {
   local admin_key="${RELAY_ADMIN_PUBKEY_FILE%.pub}"
   local ci_pubkey; ci_pubkey="$(cat "$RELAY_CI_PUBKEY_FILE")"
   # Idempotent: rewrite authorized_keys so the admin key is unrestricted
-  # and the ci-deploy key is command=-restricted to the deploy wrapper. A
+  # and each ci-deploy key is command=-restricted to its own wrapper. A
   # leaked CI key then cannot get a shell, port-forward, or a pty.
   local admin_pubkey; admin_pubkey="$(cat "$RELAY_ADMIN_PUBKEY_FILE")"
+  local analytics_line=""
+  if [ "$RELAY_ANALYTICS_CI_PUBKEY_FILE" = "none" ]; then
+    echo "dropping the analytics CI key (RELAY_ANALYTICS_CI_PUBKEY_FILE=none)"
+  elif [ -f "$RELAY_ANALYTICS_CI_PUBKEY_FILE" ]; then
+    analytics_line="command=\"/opt/analytics/bin/ci-deploy-wrapper.sh\",no-port-forwarding,no-agent-forwarding,no-pty $(cat "$RELAY_ANALYTICS_CI_PUBKEY_FILE")"
+  elif ssh -o StrictHostKeyChecking=accept-new -i "$admin_key" "$RELAY_DEPLOY_USER@$ip" \
+      "grep -q /opt/analytics/bin/ci-deploy-wrapper.sh /home/$RELAY_DEPLOY_USER/.ssh/authorized_keys"; then
+    echo "the box carries the analytics CI key but $RELAY_ANALYTICS_CI_PUBKEY_FILE is missing;" >&2
+    echo "rewriting authorized_keys now would cut analytics deploys off. Point" >&2
+    echo "RELAY_ANALYTICS_CI_PUBKEY_FILE at analytics-ci-deploy.pub, or set it to none to drop the key." >&2
+    exit 1
+  fi
   # Intentionally unquoted heredoc: $admin_pubkey/$ci_pubkey/$RELAY_DEPLOY_USER
   # must expand HERE (locally, before sending), not on the remote box,
   # which has none of these variables set.
@@ -142,9 +161,56 @@ set -euo pipefail
 cat > /home/$RELAY_DEPLOY_USER/.ssh/authorized_keys <<KEYS
 $admin_pubkey
 command="/opt/relay/bin/ci-deploy-wrapper.sh",no-port-forwarding,no-agent-forwarding,no-pty $ci_pubkey
+${analytics_line}
 KEYS
+sed -i '/^\$/d' /home/$RELAY_DEPLOY_USER/.ssh/authorized_keys
 chmod 600 /home/$RELAY_DEPLOY_USER/.ssh/authorized_keys
 EOF
+}
+
+# The analytics stack's box-side layout (analytics/README.md, "First stand-up"): its directories,
+# its root-owned deploy wrapper (from this checkout, never from a deploy), and its own clone.
+# Nothing here starts a container; the analytics workflow's first deploy does that.
+install_analytics() {
+  local ip; ip="$(server_ip)"
+  local admin_key="${RELAY_ADMIN_PUBKEY_FILE%.pub}"
+  local wrapper="$script_dir/../../analytics/deploy/ci-deploy-wrapper.sh"
+  require_file "$wrapper"
+  ssh -o StrictHostKeyChecking=accept-new -i "$admin_key" "$RELAY_DEPLOY_USER@$ip" \
+    "sudo install -d -m 0750 -o $RELAY_DEPLOY_USER -g $RELAY_DEPLOY_USER /opt/analytics \
+     && sudo install -d -m 0700 -o $RELAY_DEPLOY_USER -g $RELAY_DEPLOY_USER /opt/analytics/secrets \
+     && sudo install -d -m 0755 -o $RELAY_DEPLOY_USER -g $RELAY_DEPLOY_USER /opt/analytics/state \
+     && sudo install -d -m 0755 -o root -g root /opt/analytics/bin \
+     && sudo install -m 0755 -o root -g root /dev/stdin /opt/analytics/bin/ci-deploy-wrapper.sh \
+     && { test -d /opt/analytics/src/.git || { rm -rf /opt/analytics/src && git clone --quiet '$RELAY_REPO_URL' /opt/analytics/src; }; }" \
+    < "$wrapper"
+}
+
+# Reattaches the analytics volume after a rebuild and mounts it. Never formats it: a volume that
+# exists holds the database, and a new one is created formatted (analytics/README.md). When no
+# volume exists yet this only says so; the restore runbook creates one.
+attach_analytics_volume() {
+  if ! hcloud volume describe "$RELAY_ANALYTICS_VOLUME_NAME" >/dev/null 2>&1; then
+    echo "no volume $RELAY_ANALYTICS_VOLUME_NAME; analytics has no data disk yet (see analytics/README.md)"
+    return
+  fi
+  local attached_to
+  attached_to="$(hcloud volume describe "$RELAY_ANALYTICS_VOLUME_NAME" -o format='{{if .Server}}{{.Server.Name}}{{end}}')"
+  if [ -z "$attached_to" ]; then
+    hcloud volume attach --server "$RELAY_SERVER_NAME" "$RELAY_ANALYTICS_VOLUME_NAME"
+  elif [ "$attached_to" != "$RELAY_SERVER_NAME" ]; then
+    echo "volume $RELAY_ANALYTICS_VOLUME_NAME is attached to $attached_to, not $RELAY_SERVER_NAME; leaving it" >&2
+    return
+  fi
+  local device; device="$(hcloud volume describe "$RELAY_ANALYTICS_VOLUME_NAME" -o format='{{.LinuxDevice}}')"
+  local ip; ip="$(server_ip)"
+  local admin_key="${RELAY_ADMIN_PUBKEY_FILE%.pub}"
+  # nofail: a volume that is missing at boot never holds up the boot the relay comes up on.
+  ssh -o StrictHostKeyChecking=accept-new -i "$admin_key" "$RELAY_DEPLOY_USER@$ip" \
+    "sudo install -d -m 0755 '$RELAY_ANALYTICS_MOUNT' \
+     && { grep -q ' $RELAY_ANALYTICS_MOUNT ' /etc/fstab || echo '$device $RELAY_ANALYTICS_MOUNT ext4 discard,nofail,defaults 0 0' | sudo tee -a /etc/fstab >/dev/null; } \
+     && { mountpoint -q '$RELAY_ANALYTICS_MOUNT' || sudo mount '$RELAY_ANALYTICS_MOUNT'; }"
+  echo "analytics volume mounted at $RELAY_ANALYTICS_MOUNT"
 }
 
 main() {
@@ -155,6 +221,8 @@ main() {
   wait_for_bootstrap
   clone_repo
   restrict_ci_deploy_key
+  install_analytics
+  attach_analytics_volume
 
   local ip; ip="$(server_ip)"
   echo ""

@@ -1,0 +1,11 @@
+# Installed and enabled by analytics/deploy/deploy.sh. The 2nd of each month, after the 1st's
+# backup, so the dump taken just before a swap still holds the month it is about to re-key.
+[Unit]
+Description=Kangentic analytics: monthly id swap
+
+[Timer]
+OnCalendar=*-*-02 04:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
