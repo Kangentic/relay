@@ -671,6 +671,25 @@ inside the deploy but is not yet a hard gate. If the repo goes quiet with no dep
 stretch, check manually: `ssh deploy@relay-ashburn-us-east.kangentic.com "openssl x509 -in
 /opt/relay/secrets/origin.crt -noout -enddate"`.
 
+## Analytics on the same box
+
+Kangentic's Umami analytics runs on this box as its own compose project (`analytics`), fenced by
+hard memory caps with no swap and `oom_score_adj` 1000, reached only through its own Cloudflare
+Tunnel, with Postgres on a separate Hetzner Volume. Its runbook is `analytics/README.md`. Three
+points matter from the relay's side:
+
+- A relay deploy's `--remove-orphans`, rollback and `docker image prune -af` cannot touch it (the
+  analytics README's "Next to the relay" table says why), and nothing under `analytics/` is in this
+  deploy's skip gate, so analytics changes never recreate the relay.
+- `provision.sh` rewrites `authorized_keys` wholesale. It now also writes the analytics CI key's
+  forced-command line from `RELAY_ANALYTICS_CI_PUBKEY_FILE` (default `./analytics-ci-deploy.pub`),
+  and refuses to run when that file is missing but the box already carries the line, so a rebuild
+  never cuts analytics deploys off silently. `RELAY_ANALYTICS_CI_PUBKEY_FILE=none` drops it on
+  purpose.
+- `provision.sh` also installs `/opt/analytics` and reattaches and mounts the `analytics-data`
+  volume at `/mnt/analytics` (`nofail`, so a missing volume never holds up the relay's boot). It
+  never formats it.
+
 ## What was deliberately not built
 
 - **Authenticated Origin Pulls** - redundant with the firewall for its headline claim, and its own

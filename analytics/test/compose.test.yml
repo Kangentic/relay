@@ -1,0 +1,7 @@
+# Test-only overlay for analytics/test/jobs.test.mjs: publishes Umami on loopback so the test can
+# reach it from the host. Never used on the box, where nothing listens (compose.yml has no
+# ports, and analytics.yml's check job asserts it).
+services:
+  umami:
+    ports:
+      - "127.0.0.1:${ANALYTICS_TEST_PORT:-3311}:3000"

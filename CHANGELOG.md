@@ -7,6 +7,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- **Umami analytics on the relay box, behind a memory fence (`analytics/`).** Kangentic's own
+  usage analytics (desktop, kangentic.com, mobile) as a separate compose project: the stock Umami
+  3.5.1 image and Postgres 17, pinned by digest, hard-capped with no swap (Umami 320 MiB, Postgres
+  192 MiB, cloudflared 48 MiB) and first in line for the kernel's OOM killer, reached only through
+  its own Cloudflare Tunnel, with Postgres on a Hetzner Volume. Nightly `pg_dump` to a Storage Box
+  with 28-day retention, a monthly job that moves events older than 13 months off their install
+  ids without changing a count, a delete-one-install script, a read-only SQL role, and Umami's MCP
+  endpoint behind a view-only key. Its own workflow (`analytics.yml`, path-filtered) checks and
+  deploys it through its own forced-command CI key, so a relay deploy never restarts it and the
+  reverse. Nothing under `src/`, `infra/compose/` or the relay's image changes; the relay's next
+  release is unaffected. Runbook and measurements: `analytics/README.md`.
 - **The monitor reports a relay restart that no deploy explains.** Until now it asserted only
   `uptimeSeconds > 0`, so a crash, an OOM kill or a host reboot that `restart: unless-stopped`
   recovered from read as a healthy relay. `scripts/deploy/restart-check.mjs` turns the uptime into
