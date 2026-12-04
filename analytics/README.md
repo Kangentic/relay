@@ -55,7 +55,7 @@ Every analytics container has a hard memory cap and no swap (`memswap_limit` equ
 
 | Service | Cap | Measured peak it cannot give back | Notes |
 |---|---|---|---|
-| umami | 320 MiB | 241 MiB at this cap, 266 MiB uncapped | anonymous memory plus kernel; page cache on top is reclaimable |
+| umami | 320 MiB | 241 MiB at this cap locally, 248 MiB on the box, 266 MiB uncapped | anonymous memory plus kernel; page cache on top is reclaimable |
 | db | 192 MiB | 156 MiB at this cap, 167 MiB uncapped | anonymous plus 48 MB of shared buffers |
 | tunnel | 48 MiB | not yet measured on the box | |
 | **total** | **560 MiB** | | `test/compose.test.mjs` holds the sum at or under this |
@@ -86,6 +86,30 @@ every 250 ms inside each container.
 5x in 8 minutes is about 200 times the rate five times the busiest day really arrives at; it is
 a stress test, not a forecast. Postgres runs with parallel query off
 (`max_parallel_workers_per_gather=0`): at half a CPU the extra workers add memory, not speed.
+
+**On the box** (production, 2026-12-04, right after the first deploy, with the relay serving
+phones beside it): the same day replayed once into three throwaway apps through an SSH port
+forward, squeezed into 10 minutes (6,265 events, about 144 times the day's real rate), with the
+boards read in a loop, then the apps deleted with their data. Sampled every 250 ms inside each
+container and every 2 s on the host, while a probe paired two clients on the public relay URL
+every 5 seconds and sent one frame each way.
+
+| What | Peak or worst over the 12 minutes |
+|---|---|
+| Umami | 248 MiB it cannot give back (237 anonymous) of 320. Page cache filled the rest and was reclaimed (`memory.events` max 181). No OOM kill |
+| Postgres | 78 MiB of 192, no OOM kill. Low only because production holds no history yet: size by the local 156 MiB, measured with 339,422 events restored |
+| Events | 6,265 sent, none failed, p50 54 ms, p99 633 ms |
+| Boards | 12,000 requests, none failed, slowest 713 ms |
+| Box | MemAvailable never under 988 MiB, memory pressure 0, 6 pages swapped in, CPU pressure (`some`, avg10) up to 24.5% |
+| Relay | same container, no restart, `/healthz` 200, at most 62 MiB, 5 CPU seconds in all |
+| Relay as a phone sees it | 134 pairings, none failed. Open p50 154 ms (158 before the load); frame round trip p50 80 ms, p99 95 ms, worst 145 ms (83 and 84 before, from 8 probes) |
+
+The fence held on the real box: nothing was killed, nothing failed, and the relay neither
+restarted nor slowed in a way a phone could notice. The one visible cost is CPU. At this rate,
+the two analytics containers (half a CPU each) and the sshd carrying the port forward kept a
+task waiting for a CPU up to a quarter of the time. `cpu_shares` 256 against the relay's default
+1024 is what keeps the relay ahead when that happens. The tunnel was not running (no token yet),
+so its 48 MiB is still unmeasured.
 
 **The box** (CPX11: 1914 MiB, 2 vCPU, 38 GB disk). Read on the host on 2026-12-04, before
 analytics: over 8 days of `sar`, about 280 MB used on average and at least 1342 MiB available
