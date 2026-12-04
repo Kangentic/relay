@@ -92,7 +92,10 @@ phones beside it): the same day replayed once into three throwaway apps through 
 forward, squeezed into 10 minutes (6,265 events, about 144 times the day's real rate), with the
 boards read in a loop, then the apps deleted with their data. Sampled every 250 ms inside each
 container and every 2 s on the host, while a probe paired two clients on the public relay URL
-every 5 seconds and sent one frame each way.
+every 5 seconds and sent one frame each way. A first attempt stopped after 6 minutes (about
+3,500 events) when the sending process on the workstation was killed. The samplers were restarted
+for the full pass, but `memory.peak` and `memory.events`, which count from the container's start,
+include that attempt too.
 
 | What | Peak or worst over the 12 minutes |
 |---|---|
