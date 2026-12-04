@@ -98,6 +98,14 @@ services:
       # `analytics` GitHub environment and is redelivered on every deploy: a new secret would
       # split every install into a new visitor.
       APP_SECRET: ${UMAMI_APP_SECRET:?UMAMI_APP_SECRET must be set}
+      # A fixed session salt, so an install (and a site visitor) keeps one session id across
+      # months instead of a new one every UTC month, which made "Users" count each install once
+      # per month and month-over-month retention read zero. Umami treats any value other than
+      # day/week/month as a fixed salt (src/lib/crypto.ts, getSalt); APP_SECRET is mixed into
+      # every id as well, so this value is not a secret. Never change it: a new value splits
+      # everyone once. The monthly id swap (sql/rekey-aged-installs.sql) is what still unlinks
+      # rows older than 13 months, for every session whose id Umami derived.
+      SALT_ROTATION: kangentic-fixed-1
       MCP_ENABLED: "1"
       # The desktop app sends a Chrome-shaped User-Agent and the phone app may not; nothing in
       # front of Umami filters on User-Agent either.

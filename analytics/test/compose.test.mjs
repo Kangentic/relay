@@ -67,6 +67,14 @@ test('Postgres never starts on the root disk', () => {
   assert.equal(dataMount.bind?.create_host_path, false);
 });
 
+test('the session salt is fixed, so an install is one user across months', () => {
+  // Umami rotates the salt monthly when SALT_ROTATION is empty and on the period when it names
+  // one; anything else is a fixed salt. A rotating salt counts every install once per period.
+  const saltRotation = String(config.services.umami.environment?.SALT_ROTATION ?? '').trim();
+  assert.ok(saltRotation, 'SALT_ROTATION is empty, so Umami rotates the salt monthly');
+  assert.ok(!['day', 'daily', 'week', 'weekly', 'month', 'monthly'].includes(saltRotation.toLowerCase()), `SALT_ROTATION=${saltRotation} rotates`);
+});
+
 test('images are pinned by digest', () => {
   for (const [name, service] of services) {
     assert.match(service.image, /:[^@]+@sha256:[0-9a-f]{64}$/, `${name} is not pinned to a tag and digest`);
