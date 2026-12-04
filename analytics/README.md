@@ -270,8 +270,11 @@ task #26, recommended over (a) accepting it and (b) fixing only the User-Agent):
   session. Never change the value: a new one splits everyone once. kangentic.com and mobile
   visitors lose the monthly reset too, which is why the id swap below covers every session whose
   id Umami derived, not only installs.
-- **Desktop, in the kangentic repo:** send a fixed `userAgent` (with `os` and `browser`) in the
-  `/api/send` payload, so an app update stops minting a new user. Not a fixed `ip`: Umami then
+- **Desktop, in the kangentic repo, not done here:** the app already sends its own Chrome-shaped
+  User-Agent (`buildUmamiUserAgent` in `src/main/analytics/umami.ts`), but fills the Chrome
+  version from `process.versions.chrome` (`src/main/analytics/analytics.ts`), so every Electron
+  upgrade mints a new user for every install that takes it. Freezing that version string costs
+  nothing (Umami keeps only the browser's name). Not a fixed `ip` in the payload: Umami then
   geolocates that address instead of reading Cloudflare's country, so desktop country would go.
 
 What remains: one install on two networks (a laptop at home and at work) counts twice. For exact
