@@ -106,19 +106,27 @@ sampler inside each container (`anon`, `shmem` and `kernel` from `/sys/fs/cgroup
 
 Done once; a rebuild follows "Rebuilding the box" instead.
 
-1. **Keys and secrets.** On a workstation:
-   - `ssh-keygen -t ed25519 -f analytics-ci-deploy -N ''` (the analytics CI key; keep both files
-     out of the repo).
-   - `ssh-keygen -t ed25519 -f analytics-storagebox -N ''` (the box's key for the Storage Box).
+1. **Keys and secrets.** On a workstation, kept beside the relay's own keys and out of the repo:
+   - `ssh-keygen -t ed25519 -f analytics-ci-deploy -N '' -C analytics-ci-deploy` (the analytics
+     CI key; `provision.sh` reads the `.pub`).
+   - `ssh-keygen -t ed25519 -f analytics-storagebox -N '' -C analytics-storagebox` (the box's key
+     for the Storage Box).
    - `openssl rand -hex 32` three times, for `UMAMI_APP_SECRET`, `ANALYTICS_DB_PASSWORD` and
      `ANALYTICS_READER_PASSWORD`. Hex only: compose reads the `.env` and would interpolate a `$`.
-     `UMAMI_APP_SECRET` seeds every session id; it must never change.
-2. **Hetzner** (`hcloud`, context of the relay's project):
-   - `hcloud volume create --name analytics-data --size 20 --location ash --format ext4 --label project=relay --label role=analytics`
-     then `hcloud volume attach --server relay-ashburn-us-east analytics-data` (hot, no reboot).
-   - `hcloud storage-box create --name relay-analytics-backups --type bx11 --location fsn1 --password <random> --ssh-key @analytics-storagebox.pub --enable-ssh --label project=relay --label role=analytics`
-     (BX11 is offered in Falkenstein and Helsinki only). Then turn off Samba and WebDAV, and
-     record the box's host key: `ssh-keyscan -p 23 <storage box host>`.
+     `UMAMI_APP_SECRET` seeds every session id; it must never change, so keep a copy: GitHub
+     secrets cannot be read back.
+2. **Hetzner** (`hcloud`, context of the relay's project). Prices read from the API on
+   2026-12-04: the volume is $0.0767 per GB a month ($1.53 for 20 GB), the BX11 $4.00 a month
+   with no setup fee.
+   - `hcloud volume create --name analytics-data --size 20 --location ash --format ext4 --label project=relay --label role=analytics`,
+     then `hcloud volume attach --server relay-ashburn-us-east analytics-data` (hot, no reboot,
+     no automount) and `hcloud volume enable-protection analytics-data delete`.
+   - `hcloud storage-box create --name relay-analytics-backups --type bx11 --location fsn1 --password <random> --ssh-key "$(cat analytics-storagebox.pub)" --enable-ssh=true --enable-samba=false --enable-webdav=false --enable-zfs=false --reachable-externally=false --label project=relay --label role=analytics`,
+     then `hcloud storage-box enable-protection relay-analytics-backups delete`. BX11 is offered in
+     Falkenstein and Helsinki only. Not reachable from outside Hetzner's network: only the box
+     talks to it. Its password is never used (SSH is key-only); `hcloud storage-box reset-password`
+     replaces it if ever needed. Record its host key from the box:
+     `ssh-keyscan -p 23 <storage box host>`.
 3. **The box**, as the admin over `ssh relay-prod` (or re-run `infra/hetzner/provision.sh`, which
    does all of this): the directories `/opt/analytics/{bin,secrets,state,src}`, the wrapper
    installed root-owned at `/opt/analytics/bin/ci-deploy-wrapper.sh`, the analytics CI key line

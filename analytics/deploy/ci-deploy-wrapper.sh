@@ -35,7 +35,11 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
       exit 1
     fi
     cd /opt/analytics/src
-    git fetch --quiet origin "$git_sha"
+    # A commit the clone already holds (an operator can deliver one with a git bundle before it
+    # reaches GitHub) needs no fetch; anything else comes from origin.
+    if ! git cat-file -e "$git_sha^{commit}" 2>/dev/null; then
+      git fetch --quiet origin "$git_sha"
+    fi
     git checkout --quiet --detach "$git_sha"
     exec /opt/analytics/src/analytics/deploy/deploy.sh
     ;;

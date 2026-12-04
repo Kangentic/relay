@@ -194,12 +194,14 @@ attach_analytics_volume() {
     echo "no volume $RELAY_ANALYTICS_VOLUME_NAME; analytics has no data disk yet (see analytics/README.md)"
     return
   fi
-  local attached_to
-  attached_to="$(hcloud volume describe "$RELAY_ANALYTICS_VOLUME_NAME" -o format='{{if .Server}}{{.Server.Name}}{{end}}')"
+  # A volume's server carries only its ID (its name prints empty), so compare IDs.
+  local attached_to server_id
+  attached_to="$(hcloud volume describe "$RELAY_ANALYTICS_VOLUME_NAME" -o format='{{if .Server}}{{.Server.ID}}{{end}}')"
+  server_id="$(hcloud server describe "$RELAY_SERVER_NAME" -o format='{{.ID}}')"
   if [ -z "$attached_to" ]; then
     hcloud volume attach --server "$RELAY_SERVER_NAME" "$RELAY_ANALYTICS_VOLUME_NAME"
-  elif [ "$attached_to" != "$RELAY_SERVER_NAME" ]; then
-    echo "volume $RELAY_ANALYTICS_VOLUME_NAME is attached to $attached_to, not $RELAY_SERVER_NAME; leaving it" >&2
+  elif [ "$attached_to" != "$server_id" ]; then
+    echo "volume $RELAY_ANALYTICS_VOLUME_NAME is attached to server $attached_to, not $RELAY_SERVER_NAME ($server_id); leaving it" >&2
     return
   fi
   local device; device="$(hcloud volume describe "$RELAY_ANALYTICS_VOLUME_NAME" -o format='{{.LinuxDevice}}')"
