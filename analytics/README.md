@@ -96,7 +96,10 @@ is about 227 MiB outside the containers (the relay held 61 MiB, Caddy 23 MiB).
 With the relay at its own 1200 MiB cap and analytics at all of its 560 MiB, the box would need
 1200 + 560 + 227 = 1987 MiB of its 1914. That double worst case is the one this sizing gives up:
 if it ever happened, `oom_score_adj` 1000 makes the kernel kill an analytics container, never the
-relay. Day to day the relay holds about 60 MiB, so the box keeps over a gigabyte free.
+relay. Day to day the relay holds about 60 MiB, so the box keeps over a gigabyte free. Raising
+the total from the design's 448 to 560 MiB was the recommended option in task #26; the
+alternatives were lowering the relay's own 1200 MiB cap (a change to
+`infra/compose/docker-compose.prod.yml`, so a relay release) or a larger server.
 
 **Re-measure after every Umami upgrade** (see "Upgrade"): restore a dump into a local stack, run
 `replay.mjs` as above with `test/compose.test.yml` publishing the port, and read the peaks with a
@@ -254,17 +257,39 @@ destroyed), and a rebuild in place keeps it attached.
    `restore.sh --live` the newest dump. Umami comes back with every app, board, user and key
    as of that night.
 
+## How "Users" counts
+
+Umami's user is its session: `uuid(app, IP, User-Agent, salt, distinct id)`, and "Users" is the
+number of distinct ones. Out of the box the salt rotates every UTC month, so one install counted
+once per network, per app version (the desktop's User-Agent carries its Chrome version) and per
+month, and month-over-month retention read zero. Two changes narrow that (owner decision (c) of
+task #26, recommended over (a) accepting it and (b) fixing only the User-Agent):
+
+- **Server, done here:** `SALT_ROTATION` is a fixed value in `compose.yml`, so the month no longer
+  splits anyone. `jobs.test.mjs` sends one install's events 40 days apart and asserts one
+  session. Never change the value: a new one splits everyone once. kangentic.com and mobile
+  visitors lose the monthly reset too, which is why the id swap below covers every session whose
+  id Umami derived, not only installs.
+- **Desktop, in the kangentic repo:** send a fixed `userAgent` (with `os` and `browser`) in the
+  `/api/send` payload, so an app update stops minting a new user. Not a fixed `ip`: Umami then
+  geolocates that address instead of reading Cloudflare's country, so desktop country would go.
+
+What remains: one install on two networks (a laptop at home and at work) counts twice. For exact
+installs, count `distinct_id` over the read-only role or MCP.
+
 ## The 13-month id swap
 
 `analytics-rekey.timer` runs `scripts/rekey.sh` on the 2nd of each month at 04:00 UTC. Every event
-older than the first of the month 13 months ago that belongs to an identified session (one
-carrying an install id as Umami's distinct id, or linked to one) moves to a brand new session with
-a random id and no distinct id; each old visit gets a new random visit id. One new session per
-old session and one new visit per old visit, so users, sessions, views and events per app and
-day read exactly the same afterwards: the transaction recounts every day before the cutoff and
-refuses to commit if one number moved. What goes is the link from those rows to an install.
-Nothing records which old id became which new one. A session that straddles the cutoff (only
-imported history can: Umami's own session salt rotates on the UTC month) is split at it.
+older than the first of the month 13 months ago that belongs to a linkable session moves to a
+brand new session with a random id and no distinct id; each old visit gets a new random visit id.
+A session is linkable when it carries an install id (as Umami's distinct id, or linked to one) or
+when Umami derived its id from the visitor (a version 5 UUID, the same every month under the
+fixed salt). One new session per old session and one new visit per old visit, so users,
+sessions, views and events per app and day read exactly the same afterwards: the transaction
+recounts every day before the cutoff and refuses to commit if one number moved. What goes is the
+link from those rows to an install or a visitor. Nothing records which old id became which new
+one. The new ids are random (version 4), and the swap leaves random ids alone, so a second run
+is a no-op. A session that straddles the cutoff is split at it.
 
 ```
 /opt/analytics/src/analytics/scripts/rekey.sh --dry-run                  # counts, then roll back

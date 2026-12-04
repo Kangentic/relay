@@ -201,12 +201,19 @@ describe('a desktop-shaped event', () => {
       language: 'en-GB',
       id: installId,
     };
-    for (const payload of [common, { ...common, name: 'app_launch', data: { osName: 'Windows', osVersion: '10.0.26100' } }]) {
+    // The page view is dated 40 days back, so the two land in different UTC months: with the
+    // fixed SALT_ROTATION they are still one session (one user), where Umami's default monthly
+    // salt would make them two.
+    const fortyDaysAgo = Math.floor(Date.now() / 1000) - 40 * 24 * 3600;
+    for (const payload of [{ ...common, timestamp: fortyDaysAgo }, { ...common, name: 'app_launch', data: { osName: 'Windows', osVersion: '10.0.26100' } }]) {
       const response = await send(payload);
       assert.equal(response.status, 200, await response.text());
     }
     assert.equal(sql(`SELECT count(*) FROM session WHERE distinct_id = '${installId}' AND website_id = '${DESKTOP_WEBSITE_ID}' AND country = 'DE' AND os = 'Windows 10'`), '1');
     assert.equal(sql(`SELECT count(*) FROM website_event e JOIN session s USING (session_id) WHERE s.distinct_id = '${installId}'`), '2');
+    assert.equal(sql(`SELECT count(DISTINCT date_trunc('month', created_at AT TIME ZONE 'UTC')) FROM website_event`), '2');
+    assert.equal(sql(`SELECT count(DISTINCT session_id) FROM website_event`), '1');
+    assert.equal(sql(`SELECT uuid_extract_version(session_id) FROM session WHERE distinct_id = '${installId}'`), '5');
     assert.equal(sql("SELECT string_agg(data_key || '=' || coalesce(string_value, ''), ',' ORDER BY data_key) FROM event_data"), 'osName=Windows,osVersion=10.0.26100');
     assert.equal(sql(`SELECT count(*) FROM event_data WHERE string_value = '${installId}'`), '0');
     assert.equal(sql(`SELECT count(*) FROM session_data`), '0');
@@ -222,11 +229,15 @@ describe('the 13-month id swap', () => {
   const website = '11111111-1111-4111-8111-111111111111';
   const cutoff = '2025-01-01T00:00:00Z';
   const install = { a: 'a'.repeat(32), b: 'b'.repeat(32), d: 'd'.repeat(32) };
+  // a, b, d carry install ids. c is a random (version 4) id with no install id: one the swap
+  // itself minted, which ties nothing. f is a site visitor whose id Umami derived (version 5),
+  // and with the fixed salt it spans the cutoff.
   const session = {
     a: 'aaaaaaaa-0000-4000-8000-000000000001',
     b: 'bbbbbbbb-0000-4000-8000-000000000002',
     c: 'cccccccc-0000-4000-8000-000000000003',
     d: 'dddddddd-0000-4000-8000-000000000004',
+    f: 'ffffffff-0000-5000-8000-000000000006',
   };
   const visit = (letter, number) => `${letter.repeat(8)}-1111-4000-8000-00000000000${number}`;
   const event = (number) => `eeeeeeee-0000-4000-8000-${String(number).padStart(12, '0')}`;
@@ -258,7 +269,8 @@ describe('the 13-month id swap', () => {
         ${sessionRow(session.a, install.a, '2024-11-03T10:00:00Z')},
         ${sessionRow(session.b, install.b, '2024-12-10T09:00:00Z')},
         ${sessionRow(session.c, null, '2024-12-11T09:00:00Z')},
-        ${sessionRow(session.d, install.d, '2025-03-01T09:00:00Z')};
+        ${sessionRow(session.d, install.d, '2025-03-01T09:00:00Z')},
+        ${sessionRow(session.f, null, '2024-12-20T15:00:00Z')};
       INSERT INTO website_event (event_id, website_id, session_id, visit_id, created_at, url_path, event_type, event_name, hostname) VALUES
         ${eventRow(event(1), session.a, visit('a', 1), '2024-11-03T10:00:00Z')},
         ${eventRow(event(2), session.a, visit('a', 1), '2024-11-03T10:05:00Z', 'app_launch')},
@@ -268,7 +280,9 @@ describe('the 13-month id swap', () => {
         ${eventRow(event(6), session.b, visit('b', 1), '2024-12-10T09:00:00Z')},
         ${eventRow(event(7), session.b, visit('b', 1), '2024-12-10T09:30:00Z', 'app_launch')},
         ${eventRow(event(8), session.c, visit('c', 1), '2024-12-11T09:00:00Z')},
-        ${eventRow(event(9), session.d, visit('d', 1), '2025-03-01T09:00:00Z')};
+        ${eventRow(event(9), session.d, visit('d', 1), '2025-03-01T09:00:00Z')},
+        ${eventRow(event(10), session.f, visit('f', 1), '2024-12-20T15:00:00Z')},
+        ${eventRow(event(11), session.f, visit('f', 2), '2025-02-10T15:00:00Z')};
       INSERT INTO event_data (event_data_id, website_id, website_event_id, data_key, string_value, data_type, created_at) VALUES
         (gen_random_uuid(), '${website}', '${event(2)}', 'osName', 'Windows', 1, '2024-11-03T10:05:00Z'),
         (gen_random_uuid(), '${website}', '${event(5)}', 'kind', 'manual', 1, '2025-02-01T08:10:00Z');
@@ -292,22 +306,24 @@ describe('the 13-month id swap', () => {
     assert.equal(fingerprint(), before);
   });
 
-  test('moves every identified event before the cutoff to a fresh id and keeps every count', () => {
+  test('moves every linkable event before the cutoff to a fresh id and keeps every count', () => {
     sqlFile('rekey-aged-installs.sql', { dry_run: 'false', cutoff });
     assert.equal(sql(countsByDay), countsBefore);
     assert.equal(sql(`SELECT count(*) FROM website_event e JOIN session s USING (session_id) WHERE e.created_at < '${cutoff}' AND s.distinct_id IS NOT NULL`), '0');
-    assert.equal(sql(`SELECT count(*) FROM website_event WHERE created_at < '${cutoff}' AND session_id IN ('${session.a}', '${session.b}')`), '0');
-    assert.equal(sql(`SELECT count(*) FROM website_event WHERE created_at < '${cutoff}' AND visit_id IN ('${visit('a', 1)}', '${visit('a', 2)}', '${visit('b', 1)}')`), '0');
-    // Two old sessions became two new ones, never merged into one.
-    assert.equal(sql(`SELECT count(DISTINCT session_id) FROM website_event WHERE created_at < '${cutoff}' AND session_id <> '${session.c}'`), '2');
-    // The anonymous session and everything after the cutoff are untouched.
+    assert.equal(sql(`SELECT count(*) FROM website_event WHERE created_at < '${cutoff}' AND session_id IN ('${session.a}', '${session.b}', '${session.f}')`), '0');
+    assert.equal(sql(`SELECT count(*) FROM website_event WHERE created_at < '${cutoff}' AND visit_id IN ('${visit('a', 1)}', '${visit('a', 2)}', '${visit('b', 1)}', '${visit('f', 1)}')`), '0');
+    assert.equal(sql(`SELECT count(*) FROM website_event WHERE created_at < '${cutoff}' AND uuid_extract_version(session_id) = 5`), '0');
+    // Three old sessions became three new ones, never merged into one.
+    assert.equal(sql(`SELECT count(DISTINCT session_id) FROM website_event WHERE created_at < '${cutoff}' AND session_id <> '${session.c}'`), '3');
+    // The random session and everything after the cutoff are untouched.
     assert.equal(sql(`SELECT count(*) FROM website_event WHERE session_id = '${session.c}'`), '1');
     assert.equal(sql(`SELECT string_agg(concat_ws(':', event_id, session_id, visit_id), ',' ORDER BY event_id) FROM website_event WHERE created_at >= '${cutoff}'`), afterCutoffBefore);
-    // B lived wholly before the cutoff: its session row (the install id) is gone. A straddled it:
-    // its row stays, now dated by its first remaining event.
+    // B lived wholly before the cutoff: its session row (the install id) is gone. A and F
+    // straddled it: their rows stay, now dated by their first remaining event.
     assert.equal(sql(`SELECT count(*) FROM session WHERE session_id = '${session.b}'`), '0');
     assert.equal(sql(`SELECT created_at AT TIME ZONE 'UTC' FROM session WHERE session_id = '${session.a}'`), '2025-02-01 08:00:00');
-    assert.equal(sql(`SELECT count(*) FROM session WHERE distinct_id IS NULL AND session_id NOT IN ('${session.c}')`), '2');
+    assert.equal(sql(`SELECT created_at AT TIME ZONE 'UTC' FROM session WHERE session_id = '${session.f}'`), '2025-02-10 15:00:00');
+    assert.equal(sql(`SELECT count(*) FROM session WHERE distinct_id IS NULL AND uuid_extract_version(session_id) = 4 AND session_id <> '${session.c}'`), '3');
     // Identify data follows its events without the id. B's link went with its session; A's
     // stays, and now ties A only to its rows after the cutoff.
     assert.equal(sql(`SELECT count(*) FROM session_data WHERE created_at < '${cutoff}' AND (distinct_id IS NOT NULL OR session_id = '${session.a}')`), '0');

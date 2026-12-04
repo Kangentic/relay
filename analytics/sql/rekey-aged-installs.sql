@@ -3,21 +3,25 @@
 --
 --   psql -v ON_ERROR_STOP=1 -v dry_run=false -v cutoff= -f /sql/rekey-aged-installs.sql
 --
--- Every event older than the cutoff that belongs to an identified session (one that carries an
--- install id as Umami's distinct id, or is linked to one) moves to a brand new session with a
--- random id and no distinct id. Every count stays: each old session gets exactly one new session
--- and each old visit exactly one new visit, so visitors, visits, views and events per day and
--- per month read the same afterwards. What goes is the link: nothing older than the cutoff can be
--- traced to an install, and an install's history no longer joins up across the line, which is
+-- Every event older than the cutoff that belongs to a linkable session moves to a brand new
+-- session with a random id and no distinct id. A session is linkable when it carries an install
+-- id (as Umami's distinct id, or through a session link), or when Umami derived its id from the
+-- visitor (UUID version 5: uuid(app, IP, User-Agent, salt, distinct id)). compose.yml fixes the
+-- salt, so a derived id is the same every month and would otherwise tie a site visitor's whole
+-- history together. Every count stays: each old session gets exactly one new session and each
+-- old visit exactly one new visit, so users, sessions, views and events per day and per month
+-- read the same afterwards. What goes is the link: nothing older than the cutoff can be traced
+-- to an install or a visitor, and their history no longer joins up across the line, which is
 -- the point.
 --
--- The new ids are random, not derived from anything, and nothing records which old session
--- became which new one (the maps are temporary tables dropped at commit).
+-- The new ids are random (version 4), not derived from anything, and nothing records which old
+-- session became which new one (the maps are temporary tables dropped at commit). A random id
+-- ties nothing, so the swap leaves version-4 sessions alone, which is what makes a second run a
+-- no-op. uuid_extract_version needs Postgres 17 (compose.yml pins it).
 --
--- cutoff: empty for the default, the first of the month 13 months ago at 00:00 UTC. Umami's own
--- session salt rotates on the UTC month (src/lib/crypto.ts), so a live session never spans the
--- cutoff. Imported history can (one session per user across all of it); such a session is split
--- at the cutoff. Tests pass an explicit timestamp.
+-- cutoff: empty for the default, the first of the month 13 months ago at 00:00 UTC. With the
+-- fixed salt a live session can span the cutoff; it is split there: its rows before the line
+-- move, its rows after keep the session. Tests pass an explicit timestamp.
 --
 -- dry_run=true does the whole thing, prints the counts, and rolls back.
 \set ON_ERROR_STOP on
@@ -37,13 +41,14 @@ SELECT coalesce(
 
 SELECT cutoff AS "re-keying everything before" FROM rekey_cutoff;
 
--- Sessions that tie old rows to an install.
+-- Sessions that tie old rows to an install or a visitor.
 CREATE TEMP TABLE rekey_session_map ON COMMIT DROP AS
 SELECT session.session_id AS old_session_id, gen_random_uuid() AS new_session_id
 FROM session
 WHERE (
     session.distinct_id IS NOT NULL
     OR EXISTS (SELECT 1 FROM session_link WHERE session_link.session_id = session.session_id)
+    OR uuid_extract_version(session.session_id) = 5
   )
   AND EXISTS (
     SELECT 1 FROM website_event
@@ -189,6 +194,13 @@ BEGIN
     WHERE website_event.created_at < cutoff_at
   ) THEN
     RAISE EXCEPTION 'rekey verify: an event before the cutoff still carries its old session id';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM website_event
+    WHERE website_event.created_at < cutoff_at AND uuid_extract_version(website_event.session_id) = 5
+  ) THEN
+    RAISE EXCEPTION 'rekey verify: an event before the cutoff still carries a session id derived from its visitor';
   END IF;
 
   IF EXISTS (SELECT 1 FROM session_data WHERE created_at < cutoff_at AND distinct_id IS NOT NULL) THEN
