@@ -6,12 +6,12 @@ name: Analytics monitor
 #
 # This sees only the public path. Nothing reports the box-side checks (the nightly backup
 # reaching the Storage Box, disk use on the volume and the root disk, the monthly id swap, the
-# timers still firing): there is no healthchecks.io check, by the owner's choice (2026-12-05), so
-# they are checked by hand on the box (analytics/README.md, "Checking the timers").
+# timers still firing) while ANALYTICS_HEALTHCHECKS_PING_URL is unset, as it is for now
+# (analytics/README.md, "First stand-up", step 8), so they are checked by hand on the box
+# (analytics/README.md, "Checking the timers").
 #
-# Off until the repository variable ANALYTICS_MONITOR_ENABLED is `true`. The tunnel is live, but
-# this GitHub-only heartbeat is an opt-in and stays off for now (analytics/README.md, "First
-# stand-up", step 8).
+# Off until the repository variable ANALYTICS_MONITOR_ENABLED is `true`: this GitHub-only
+# heartbeat is an opt-in, off for now (analytics/README.md, "First stand-up", step 8).
 on:
   schedule:
     - cron: '7,37 * * * *'

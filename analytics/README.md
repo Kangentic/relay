@@ -189,10 +189,11 @@ Done once; a rebuild follows "Rebuilding the box" instead.
    1. **Networking > Tunnels > Create Tunnel**, name `analytics`. It is remotely managed: its
       route lives in Cloudflare, not in a file on the box.
    2. The token. The create page shows it only inside a `cloudflared ... service install <token>`
-      command, behind its "Copy to clipboard" button. Do not run that command. Paste it into the
-      value of the `CF_TUNNEL_TOKEN` secret (GitHub environment `analytics`), delete everything
-      before the token, its last word, and save. The token goes there and nowhere else. To read it
-      again later: the tunnel's Overview, under "Tunnel token".
+      command, behind its "Copy to clipboard" button. Do not run that command. Paste the whole
+      command into the value of the `CF_TUNNEL_TOKEN` secret (GitHub environment `analytics`),
+      delete everything except the token (the command's last word), and save. Store it only
+      there; the deploy delivers it to the box. To read it again later: the tunnel's Overview,
+      under "Tunnel token".
    3. Leave the create page. Its "Continue" stays disabled until a connector connects, and the
       connector is the stack's own `tunnel` service, so nothing is installed by hand. Open the
       tunnel's own page instead (Networking > Tunnels > `analytics`).
@@ -315,10 +316,11 @@ sudo journalctl -u analytics-rekey.service --since -35d --no-pager
 ```
 
 The backup fires every night and the id swap on the 2nd of each month, so a LAST more than a day
-old (backup) or a month old (id swap) means a timer stopped firing. `Result=success` with
-`ExecMainStatus=0` means the unit's last run passed only when `ExecMainExitTimestamp` is set and
-recent: a unit that has not run since the box last booted reads the same with an empty timestamp,
-and then the journal is the record. A good backup's journal ends on its summary
+old (backup) or a month old (id swap) means a timer stopped firing. A unit's last run passed when
+`systemctl show` reads all three of `Result=success`, `ExecMainStatus=0` and a recent
+`ExecMainExitTimestamp`. An empty timestamp means the unit has not run since the box last booted,
+and the other two then read the same as a pass, so the journal is the record. A good backup's
+journal ends on its summary
 line (`dump umami-<stamp>.dump (<bytes> bytes), <count> on the Storage Box, disk /mnt/analytics=<x>% /=<y>%`),
 and a good id swap's on the counts its SQL prints. A failed run of either ends on the error it
 died of, then systemd's `Failed with result 'exit-code'`. `restore.sh --check` (above) proves the

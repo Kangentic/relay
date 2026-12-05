@@ -10,9 +10,10 @@
 #    deleted install, and the 13-month id swap, are gone from every backup within 28 days.
 # 5. Fails when the volume or the root disk is more than 80% full.
 # 6. Pings healthchecks.io (start, then success or failure with the reason) when
-#    ANALYTICS_HEALTHCHECKS_PING_URL is set. It is unset by the owner's choice (2026-12-05), so
-#    nothing alarms on any of the above, nor on the timer no longer firing: they show only in
-#    `systemctl list-timers` and this unit's journal (analytics/README.md, "Checking the timers").
+#    ANALYTICS_HEALTHCHECKS_PING_URL is set. It is unset for now (analytics/README.md, "First
+#    stand-up", step 8), so nothing alarms on any of the above, nor on the timer no longer
+#    firing: they show only in `systemctl list-timers` and this unit's journal
+#    (analytics/README.md, "Checking the timers").
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
