@@ -7,7 +7,9 @@
 #
 # The SQL is analytics/sql/rekey-aged-installs.sql; its header says what moves and why the
 # counts cannot change (it refuses to commit if one does). A failure is reported to the backup's
-# healthchecks.io check, so it raises the same alarm a failed backup does.
+# healthchecks.io check only when ANALYTICS_HEALTHCHECKS_PING_URL is set. It is unset by the
+# owner's choice (2026-12-05), so a failed swap raises no alarm and shows only in this unit's
+# journal (analytics/README.md, "Checking the timers").
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
