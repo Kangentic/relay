@@ -44,7 +44,7 @@ The relay and the phones on it must never notice analytics. What holds that:
 | An analytics deploy touches the relay | `deploy/deploy.sh` drives project `analytics` only and never prunes, never formats a disk, never loads a module or writes a sysctl. Its CI key is forced to its own wrapper, which knows only `/opt/analytics` and deploys only a commit on main or one already in the clone. That is the real leash: `deploy.sh` runs as the deploy user the relay shares (docker group, passwordless sudo), so a commit that reaches main is trusted with the box. |
 | Analytics eats the relay's memory | The fence below: hard caps without swap, `oom_score_adj` 1000 on every analytics container, so the kernel picks analytics first if the host ever runs short. |
 | Analytics eats the relay's CPU | `cpus` 0.5 / 0.5 / 0.25 and `cpu_shares` 256 against the relay's 1024. |
-| Analytics fills the relay's disk | Postgres lives on the volume, never the root disk: the data bind has `create_host_path: false`, so a volume that failed to mount stops Postgres instead of letting it start empty on `/`. Logs rotate at 10 MB x 3. The nightly backup fails (and alarms) above 80% on either disk. |
+| Analytics fills the relay's disk | Postgres lives on the volume, never the root disk: the data bind has `create_host_path: false`, so a volume that failed to mount stops Postgres instead of letting it start empty on `/`. Logs rotate at 10 MB x 3. The nightly backup fails above 80% on either disk, though nothing alarms on that failure (see "Checking the timers"). |
 | Analytics opens a port | No `ports:` anywhere (`test/compose.test.mjs` asserts it). The tunnel dials out. Caddy and `infra/compose/docker-compose.prod.yml` are untouched. |
 | A `provision.sh` rebuild cuts analytics off | `provision.sh` rewrites `authorized_keys` wholesale; it now keeps the analytics key line (`RELAY_ANALYTICS_CI_PUBKEY_FILE`) and refuses to drop it silently, reinstalls the wrapper and directories, and reattaches the volume. |
 
@@ -157,6 +157,11 @@ Done once; a rebuild follows "Rebuilding the box" instead.
      talks to it. Its password is never used (SSH is key-only); `hcloud storage-box reset-password`
      replaces it if ever needed. Record its host key from the box:
      `ssh-keyscan -p 23 <storage box host>`.
+   - The account's **data processing agreement** (not `hcloud`): concluded on 2026-12-05 in
+     Hetzner Accounts, under Data processing agreement, with data type "Log data" and affected
+     people "The Client's customers and interested parties". kangentic.com's public privacy policy
+     relies on it, so keep it in force, and conclude one first on any other Hetzner account the
+     stack moves to.
 3. **The box**, as the admin over `ssh relay-prod` (or re-run `infra/hetzner/provision.sh`, which
    does all of this): the directories `/opt/analytics/{bin,secrets,state,src}`, the wrapper
    installed root-owned at `/opt/analytics/bin/ci-deploy-wrapper.sh`, the analytics CI key line
@@ -180,13 +185,30 @@ Done once; a rebuild follows "Rebuilding the box" instead.
    the view-only `mcp` user with its API key. Re-running it changes nothing. Keep the admin and
    mcp passwords and the key in `/opt/analytics/secrets/` (mode 0600) and in the owner's password
    manager. Then, in Umami, Settings > Preferences > Language: English (UK).
-7. **Cloudflare**: Zero Trust > Networks > Tunnels: create tunnel `analytics` (cloudflared), copy its
-   token into the `CF_TUNNEL_TOKEN` secret, and add the public hostname `analytics.kangentic.com`
-   to `http://umami:3000` (this creates the proxied DNS record). Then the rate rule (below).
-   Redeploy; the tunnel starts.
-8. **healthchecks.io**: a check with a 1 day period and a 2 hour grace, its ping URL in
-   `ANALYTICS_HEALTHCHECKS_PING_URL`. Set the repository variable `ANALYTICS_MONITOR_ENABLED` to
-   `true` to switch on the public heartbeat.
+7. **Cloudflare** (the dashboard as it was on 2026-12-05, when this was done), in this order:
+   1. **Networking > Tunnels > Create Tunnel**, name `analytics`. It is remotely managed: its
+      route lives in Cloudflare, not in a file on the box.
+   2. The token. The create page shows it only inside a `cloudflared ... service install <token>`
+      command, behind its "Copy to clipboard" button. Do not run that command. Paste it into the
+      value of the `CF_TUNNEL_TOKEN` secret (GitHub environment `analytics`), delete everything
+      before the token, its last word, and save. The token goes there and nowhere else. To read it
+      again later: the tunnel's Overview, under "Tunnel token".
+   3. Leave the create page. Its "Continue" stays disabled until a connector connects, and the
+      connector is the stack's own `tunnel` service, so nothing is installed by hand. Open the
+      tunnel's own page instead (Networking > Tunnels > `analytics`).
+   4. **Routes > Add route > Published application**: subdomain `analytics`, domain
+      `kangentic.com`, service URL `http://umami:3000`. This creates the proxied CNAME record from
+      `analytics.kangentic.com` to the tunnel's `cfargotunnel.com` name.
+   5. The rate rule (see "The rate rule").
+   6. Redeploy: run the Analytics workflow from main. It delivers the token, `deploy.sh` starts
+      `tunnel`, and the tunnel connects. `https://analytics.kangentic.com/script.js` and
+      `/api/heartbeat` then answer 200.
+8. **Monitoring**: there is no healthchecks.io check (the owner's choice on 2026-12-05: Cloudflare
+   and Hetzner services only). `ANALYTICS_HEALTHCHECKS_PING_URL` stays unset, so a failed nightly
+   backup or a failed monthly id swap raises no alarm: check them by hand (see "Checking the
+   timers"). The repository variable `ANALYTICS_MONITOR_ENABLED`, set to `true`, switches on the
+   public heartbeat (`analytics-monitor.yml`, which runs on GitHub only and files an issue here
+   when `/api/heartbeat` stops answering). It is off for now.
 9. **Prove it end to end**: send one desktop-shaped event with a test id, see it on the Daily
    board, then delete it:
    ```
@@ -209,14 +231,14 @@ Done once; a rebuild follows "Rebuilding the box" instead.
 | `CF_TUNNEL_TOKEN` | secret | The `analytics` tunnel's token. Empty until its first delivery keeps the tunnel down; emptying it later does not (see "Deploy") |
 | `STORAGE_BOX_SSH_KEY` | secret | Private half of `analytics-storagebox` |
 | `STORAGE_BOX_KNOWN_HOSTS` | secret | `ssh-keyscan -p 23` of the Storage Box |
-| `ANALYTICS_HEALTHCHECKS_PING_URL` | secret | The backup's dead-man check |
+| `ANALYTICS_HEALTHCHECKS_PING_URL` | secret | Unset, by the owner's choice (2026-12-05: no healthchecks.io). While it is empty, `backup.sh` and `rekey.sh` skip their pings. A healthchecks.io ping URL here would turn them back on |
 | `DEPLOY_SSH_USER` | variable | `deploy` |
 | `DEPLOY_SSH_PORT` | variable | `22` |
 | `STORAGE_BOX_USER` | variable | The Storage Box's user (`uXXXXXX`) |
 | `STORAGE_BOX_HOST` | variable | `uXXXXXX.your-storagebox.de` |
 
-Repository variables: `ANALYTICS_MONITOR_ENABLED` (`true` once the tunnel is live) and,
-optionally, `ANALYTICS_PUBLIC_HOSTNAME`.
+Repository variables: `ANALYTICS_MONITOR_ENABLED` (`true` switches on the public heartbeat;
+unset for now) and, optionally, `ANALYTICS_PUBLIC_HOSTNAME`.
 
 ## Deploy
 
@@ -263,8 +285,13 @@ custom format from the `jobs` container (its own 48 MiB cap, so the dump never s
 database's), `pg_restore --list` to prove the file reads, a copy to the Storage Box under
 `umami/`, then retention: **28 days** on the Storage Box and the newest two on the volume. Short
 on purpose, so a deleted install and the 13-month swap are gone from every backup within 28
-days. Every run pings healthchecks.io (start, then success with the dump size and disk use, or
-failure with the step it died in); a missing ping is the alarm.
+days.
+
+**Nothing alarms on it.** The script can ping a healthchecks.io check (start, then success with
+the dump size and disk use, or failure with the step it died in), but
+`ANALYTICS_HEALTHCHECKS_PING_URL` is unset by the owner's choice, so it skips every ping. A failed
+run (the dump, the copy to the Storage Box, the pruning, a disk over 80%) and a timer that stopped
+firing both go unnoticed until someone looks: see "Checking the timers" below.
 
 ```
 # Prove a dump restores, without touching live data (a scratch database, compared, dropped):
@@ -274,6 +301,26 @@ failure with the step it died in); a missing ping is the alarm.
 # Replace the live database (stops umami and the tunnel, restores in one transaction, restarts):
 /opt/analytics/src/analytics/scripts/restore.sh --live umami-20261204T031700Z.dump
 ```
+
+### Checking the timers
+
+Neither the backup nor the id swap reports anywhere, so look on the box (`ssh relay-prod`; the
+journal needs `sudo`, which the deploy user has):
+
+```
+systemctl list-timers --all 'analytics-*'      # LAST: when each last fired; NEXT: when it fires again
+systemctl show -p Result,ExecMainStatus,ExecMainExitTimestamp analytics-backup.service analytics-rekey.service
+sudo journalctl -u analytics-backup.service --since -2d --no-pager
+sudo journalctl -u analytics-rekey.service --since -35d --no-pager
+```
+
+The backup fires every night and the id swap on the 2nd of each month, so a LAST more than a day
+old (backup) or a month old (id swap) means a timer stopped firing. `Result=success` with
+`ExecMainStatus=0` means the unit's last run passed. A good backup's journal ends on its summary
+line (`dump umami-<stamp>.dump (<bytes> bytes), <count> on the Storage Box, disk /mnt/analytics=<x>% /=<y>%`),
+and a good id swap's on the counts its SQL prints. A failed run of either ends on the error it
+died of, then systemd's `Failed with result 'exit-code'`. `restore.sh --check` (above) proves the
+newest dump on the Storage Box actually restores.
 
 ### Rebuilding the box
 
@@ -333,7 +380,10 @@ is a no-op. A session that straddles the cutoff is split at it.
 /opt/analytics/src/analytics/scripts/rekey.sh --cutoff 2025-11-01T00:00:00Z --dry-run
 ```
 
-A failure pings the backup's healthchecks.io check, so it raises the same alarm.
+A failure raises no alarm: it would ping the backup's healthchecks.io check, but
+`ANALYTICS_HEALTHCHECKS_PING_URL` is unset by the owner's choice, so the script skips the ping. A
+failed run commits nothing, so the rows it should have moved keep their old ids, and the 13-month
+promise slips, until a later run succeeds. Check its last run by hand (see "Checking the timers").
 
 ## Deleting one install
 
@@ -375,8 +425,21 @@ claude mcp add --transport http umami https://analytics.kangentic.com/mcp \
 
 ## The rate rule
 
-One Cloudflare rate-limiting rule (the Free plan's one), on `analytics.kangentic.com` path
-`/api/send`, counted per IP: **600 requests per 10 seconds, then blocked for 10 seconds.**
+One Cloudflare rate-limiting rule, in the `kangentic.com` zone under **Security > Security rules >
+Create rule > Rate limiting rules**: **600 requests per 10 seconds per IP to `/api/send`, then
+blocked for 10 seconds.**
+
+| Setting | Value |
+|---|---|
+| Rule name | `Analytics /api/send per IP` |
+| Expression | `(http.host eq "analytics.kangentic.com" and http.request.uri.path eq "/api/send")` |
+| Counted per | IP |
+| Rate | 600 requests per 10 seconds |
+| Action | Block, for a duration of 10 seconds |
+| State | Active |
+
+It takes the zone's only rate-limiting slot on the Free plan (1 of 1). Any other rate rule on
+the zone needs a plan upgrade or a change to this one.
 
 Sized from the real desktop history (339,422 events): per install, 99.9% of 10-second windows hold
 at most 13 events; only 33 of 191,512 windows exceed 20; the largest were a 129-event burst and
@@ -388,6 +451,7 @@ one address to 60 requests a second, which Umami absorbed in the 5x replay (65 a
 
 ## When the heartbeat fails
 
+While the repository variable `ANALYTICS_MONITOR_ENABLED` is `true` (it is off for now),
 `analytics-monitor.yml` files "Analytics monitoring check failed" when
 `https://analytics.kangentic.com/api/heartbeat` does not answer. On the box:
 

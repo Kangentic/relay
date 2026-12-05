@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- **The analytics runbook matches the live setup (`analytics/README.md`).** First stand-up walks
+  Cloudflare's current dashboard for the `analytics` tunnel, its token and its published route;
+  "The rate rule" gives the rule's location, name, exact expression and settings, and notes that it
+  takes the zone's only Free-plan rate-limiting slot; and the Hetzner data processing agreement the
+  public privacy policy relies on is recorded. healthchecks.io is dropped: the nightly backup and
+  the monthly id swap no longer alarm on failure, and a new "Checking the timers" section says how
+  to check them on the box. Docs and comments only; neither the relay nor the analytics stack
+  changes behavior.
+
 ## [0.5.1] - 2026-12-04
 
 **Deploy note:** the release's version bump in `package.json` trips the deploy's skip gate, so the

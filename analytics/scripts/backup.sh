@@ -9,8 +9,10 @@
 # 4. Keeps 28 days on the Storage Box and the newest two on the volume. Short on purpose: a
 #    deleted install, and the 13-month id swap, are gone from every backup within 28 days.
 # 5. Fails when the volume or the root disk is more than 80% full.
-# 6. Pings healthchecks.io (start, then success or failure with the reason), which is the
-#    dead-man alarm for all of the above, including "the timer stopped firing".
+# 6. Pings healthchecks.io (start, then success or failure with the reason) when
+#    ANALYTICS_HEALTHCHECKS_PING_URL is set. It is unset by the owner's choice (2026-12-05), so
+#    nothing alarms on any of the above, nor on the timer no longer firing: they show only in
+#    `systemctl list-timers` and this unit's journal (analytics/README.md, "Checking the timers").
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
