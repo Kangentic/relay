@@ -316,7 +316,9 @@ sudo journalctl -u analytics-rekey.service --since -35d --no-pager
 
 The backup fires every night and the id swap on the 2nd of each month, so a LAST more than a day
 old (backup) or a month old (id swap) means a timer stopped firing. `Result=success` with
-`ExecMainStatus=0` means the unit's last run passed. A good backup's journal ends on its summary
+`ExecMainStatus=0` means the unit's last run passed only when `ExecMainExitTimestamp` is set and
+recent: a unit that has not run since the box last booted reads the same with an empty timestamp,
+and then the journal is the record. A good backup's journal ends on its summary
 line (`dump umami-<stamp>.dump (<bytes> bytes), <count> on the Storage Box, disk /mnt/analytics=<x>% /=<y>%`),
 and a good id swap's on the counts its SQL prints. A failed run of either ends on the error it
 died of, then systemd's `Failed with result 'exit-code'`. `restore.sh --check` (above) proves the
