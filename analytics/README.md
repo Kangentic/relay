@@ -30,7 +30,7 @@ Everything lives in this folder, plus `.github/workflows/analytics.yml` (check a
 | `systemd/` | `analytics-backup.timer` (nightly) and `analytics-rekey.timer` (monthly) |
 | `scripts/` | `backup.sh`, `restore.sh`, `rekey.sh`, `delete-install.sh`, `setup.mjs`, `replay.mjs` |
 | `sql/` | The read-only role, the 13-month id swap, deleting one install, and their identity guard |
-| `test/` | `compose.test.mjs` (fence invariants, label file) and `jobs.test.mjs` (a throwaway stack) |
+| `test/` | `compose.test.mjs` (fence invariants, label file), `boards.test.mjs` (the four boards, panel for panel) and `jobs.test.mjs` (a throwaway stack) |
 
 ## Next to the relay
 
@@ -180,11 +180,17 @@ Done once; a rebuild follows "Rebuilding the box" instead.
    UMAMI_URL=http://127.0.0.1:3310 UMAMI_ADMIN_PASSWORD=<new> UMAMI_MCP_PASSWORD=<new> \
      node analytics/scripts/setup.mjs --mcp-key-out mcp-key
    ```
-   It replaces the stock `admin`/`umami` login, creates the team, the three apps (Desktop with the
-   fixed id `7c1d6b0e-3f5a-4e2b-9a61-2d8c4f0b9e37`), the "Daily" and "All products" boards, and
-   the view-only `mcp` user with its API key. Re-running it changes nothing. Keep the admin and
-   mcp passwords and the key in `/opt/analytics/secrets/` (mode 0600) and in the owner's password
-   manager. Then, in Umami, Settings > Preferences > Language: English (UK).
+   It replaces the stock `admin`/`umami` login, then creates:
+   - the team, "Kangentic";
+   - the three apps, Desktop, Website and Mobile, each at the fixed id its client ships;
+   - the seven saved goals behind the Goal panels;
+   - the team's four boards (see "Boards");
+   - the view-only `mcp` user and its API key.
+
+   Re-running it changes nothing. Keep the admin and mcp passwords and the key in
+   `/opt/analytics/secrets/` (mode 0600) and in the owner's password manager. Then, in Umami,
+   under Settings > Preferences, set Language to English (UK) and Date range to Last 24 hours.
+   Both settings are per browser.
 7. **Cloudflare** (the dashboard as it was on 2026-12-05, when this was done), in this order:
    1. **Networking > Tunnels > Create Tunnel**, name `analytics`. It is remotely managed: its
       route lives in Cloudflare, not in a file on the box.
@@ -210,7 +216,7 @@ Done once; a rebuild follows "Rebuilding the box" instead.
    timers"). The repository variable `ANALYTICS_MONITOR_ENABLED`, set to `true`, switches on the
    public heartbeat (`analytics-monitor.yml`, which runs on GitHub only and files an issue here
    when `/api/heartbeat` stops answering). It is off for now.
-9. **Prove it end to end**: send one desktop-shaped event with a test id, see it on the Daily
+9. **Prove it end to end**: send one desktop-shaped event with a test id, see it on the Desktop
    board, then delete it:
    ```
    curl -sS https://analytics.kangentic.com/api/send -H 'content-type: application/json' \
@@ -276,8 +282,11 @@ An Umami upgrade is a pin bump in `compose.yml`, never `latest`:
 5. Run `node --test analytics/test/jobs.test.mjs`. The identity guard
    (`sql/identity-guard.sql`) fails the id swap and the deletion when the new version adds a table
    or column that carries a session, visit or distinct id: extend both SQL jobs first.
-6. Re-measure the fence (above) and change the caps only with the owner.
-7. Merge; the deploy job rolls it out.
+6. Compare `test/boards.test.mjs`'s copies of the board component and metric types with the new
+   version's `src/app/(main)/boards/boardComponentRegistry.tsx`. Then run the test: a panel that
+   names something the new version dropped fails there, before a board renders blank.
+7. Re-measure the fence (above) and change the caps only with the owner.
+8. Merge; the deploy job rolls it out.
 
 ## Backup and restore
 
@@ -340,6 +349,55 @@ destroyed), and a rebuild in place keeps it attached.
    create and attach a new one (First stand-up, step 2), add it to `/etc/fstab`, redeploy, then
    `restore.sh --live` the newest dump. Umami comes back with every app, board, user and key
    as of that night.
+
+## Boards
+
+Four boards, as signed off on kangentic-relay task #30's canvas (2026-12-06), each opening on
+active users:
+
+| Board | For |
+|---|---|
+| Overview | The three apps side by side: users, per-hour charts, versions, pages and screens, top actions |
+| Desktop | Who runs the app, on which version and OS, and what they do in it: goals, agents, models, features, onboarding, updates, errors |
+| Website | kangentic.com: who arrives, from where, what they read and click, and where they start a download |
+| Mobile | Who pairs a phone, which screens they use, and what they do from it |
+
+**The script is the source of truth.** `BOARD_LAYOUTS` in `scripts/setup.mjs` declares every
+panel, and `test/boards.test.mjs` pins it panel for panel. The test also checks that every
+component exists in the pinned Umami. How each run treats the server:
+
+- **A plain run** creates what is missing and overwrites no board, so an edit made in Umami's
+  editor survives it. App names and ids are pinned identity, so a plain run restores those.
+- **`--update-boards`** rewrites the four boards, and any goal whose event changed, to match the
+  script. The deploy never runs `setup.mjs`, so after a layout change merges, run it once against
+  the server:
+  ```
+  UMAMI_URL=https://analytics.kangentic.com UMAMI_ADMIN_PASSWORD=<admin password> \
+    node analytics/scripts/setup.mjs --update-boards
+  ```
+- **`--print-boards`** prints the live boards in `BOARD_LAYOUTS` form and changes nothing. Use it
+  to copy a tweak made in the editor back into the script, then update the pinned strings in
+  `boards.test.mjs` to match.
+
+**Finding them.** The boards belong to the team, so view-only members and the `mcp` key can read
+them. They are listed under Boards with the Kangentic team selected, not in the personal list.
+The script ends by printing each board's address
+(`https://analytics.kangentic.com/teams/<team id>/boards/<board id>`); bookmark those without a
+date range, so each opens on the Preferences default (Last 24 hours).
+
+**Goal panels** read seven saved goals (the share of an app's users who sent an event), found by
+name, so a goal's name must stay unique.
+
+**Versions.** Desktop's Versions panel reads the page title, which the app sets to
+"Kangentic 0.70.0" until kangentic #1367 sends the bare version; until then a release shows under
+its full title. Mobile reads `app_launch.appVersion`.
+
+**App icons.** Umami draws every icon from `FAVICON_URL` in `compose.yml`,
+`https://kangentic.com/app-icons/{{domain}}`. kangentic.com's `_redirects` serves the three app
+marks from `@kangentic/branding` (`resources/web/app-*.svg`) for `desktop.kangentic.com`,
+`mobile.kangentic.com` and `kangentic.com`, and sends every other domain (the referrers) to
+DuckDuckGo, Umami's own default. Blank icons everywhere mean kangentic.com stopped answering
+`/app-icons/`.
 
 ## How "Users" counts
 
@@ -419,8 +477,8 @@ docker compose --env-file /opt/analytics/.env -f /opt/analytics/src/analytics/co
 ## MCP
 
 Umami's own MCP endpoint (`/mcp`, `MCP_ENABLED=1`) takes API keys only. The key belongs to the
-view-only `mcp` user in the team that owns the three apps, so it reads every app and changes
-nothing.
+view-only `mcp` user in the team that owns the three apps and the four boards, so it reads every
+app and board and changes nothing.
 
 ```
 claude mcp add --transport http umami https://analytics.kangentic.com/mcp \
@@ -474,11 +532,17 @@ Cloudflare-side problem; the relay is unaffected either way.
 
 ```
 node --test analytics/test/compose.test.mjs
+node --test analytics/test/boards.test.mjs
 node --test --test-timeout=900000 analytics/test/jobs.test.mjs
 ```
 
+`boards.test.mjs` needs no Docker: it reads `scripts/setup.mjs` only.
+
 `jobs.test.mjs` starts a throwaway project (`analytics-test-<pid>`) from `compose.yml` plus
-`test/compose.test.yml` (which publishes Umami on loopback for the test only). On Docker Desktop,
+`test/compose.test.yml`, which publishes Umami on loopback and holds idle connections open for
+the test only. It also covers `setup.mjs` against a real server: the four boards stored exactly as
+`boardDefinitions()` builds them, a plain run that never overwrites a board, `--update-boards`
+and `--print-boards`, and the `mcp` key reading the boards and goals. On Docker Desktop,
 Postgres cannot use a Windows bind mount and the VM's `/var/tmp` is tmpfs (charged to the
 container's memory), so give it a directory on the VM's disk:
 

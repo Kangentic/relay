@@ -51,6 +51,9 @@ jobs:
       - name: Compose invariants and label file
         run: node --test analytics/test/compose.test.mjs
 
+      - name: Board definitions
+        run: node --test analytics/test/boards.test.mjs
+
       - name: Jobs against the pinned images
         run: node --test --test-timeout=900000 analytics/test/jobs.test.mjs
 
