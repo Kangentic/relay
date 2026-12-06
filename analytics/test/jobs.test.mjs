@@ -3,7 +3,8 @@
 //   - setup.mjs: the three apps at their pinned ids and names in a team, the saved goals, the
 //     team's four boards exactly as boardDefinitions() builds them, and a view-only MCP key that
 //     reads the apps over /mcp and the boards and goals over REST; a second run changes nothing,
-//     a plain run never overwrites a board, and --update-boards restores one.
+//     a plain run never overwrites a board or doubles a goal renamed in Umami, and
+//     --update-boards restores both.
 //   - a desktop-shaped /api/send lands with the install id as the session's distinct id only.
 //   - the 13-month id swap: every count per app-day unchanged, no install id left before the
 //     cutoff, nothing after the cutoff touched, the dry run changes nothing, and a rerun is a no-op.
@@ -125,6 +126,7 @@ after(() => {
   }
   fs.rmSync(workDirectory, { recursive: true, force: true });
 });
+
 describe('setup.mjs', () => {
   let firstRun;
   const keyFile = path.join(workDirectory, 'mcp-key');
@@ -183,6 +185,45 @@ describe('setup.mjs', () => {
     assert.equal(sql('SELECT count(*) FROM board'), '4');
 
     assert.deepEqual(await printBoards({ baseUrl, adminPassword }), BOARD_LAYOUTS);
+  });
+
+  test('a goal renamed or counting another event is found again, never doubled; --update-boards restores it', async () => {
+    const renamedGoalId = firstRun.goals['Finished a task'];
+    const redirectedGoalId = firstRun.goals['Hit an error'];
+    const websiteBoardId = firstRun.boards.Website;
+    // The drift is made in the database, so the goal endpoint --update-boards calls is not also
+    // the one that set the test up.
+    sql(`UPDATE report SET name = 'Tasks finished' WHERE report_id = '${renamedGoalId}'`);
+    sql(`UPDATE report SET parameters = '{"type":"event","value":"app_crash"}' WHERE report_id = '${redirectedGoalId}'`);
+    sql(`UPDATE board SET description = 'Edited in Umami' WHERE board_id = '${websiteBoardId}'`);
+    const goalName = (goalId) => sql(`SELECT name FROM report WHERE report_id = '${goalId}'`);
+    const goalEvent = (goalId) => sql(`SELECT parameters->>'value' FROM report WHERE report_id = '${goalId}'`);
+
+    const plainLines = [];
+    const plainRun = await setup({ baseUrl, adminPassword, log: (line) => plainLines.push(line) });
+    assert.deepEqual(plainRun, firstRun, 'the renamed goal is adopted, not created again');
+    assert.equal(sql("SELECT count(*) FROM report WHERE type = 'goal'"), String(GOALS.length));
+    assert.deepEqual(plainLines.filter((line) => /^(goal|board) /.test(line) && !line.endsWith('matches the layout')), [
+      'goal Finished a task: found as "Tasks finished", the one goal counting task_complete; left as named (--update-boards renames it back)',
+      'goal Hit an error: counts {"type":"event","value":"app_crash"}, not event app_error; left as is (--update-boards rewrites it)',
+      'board Website: differs from the layout, left as is (--update-boards rewrites it, --print-boards shows it)',
+    ]);
+    assert.equal(goalName(renamedGoalId), 'Tasks finished');
+    assert.equal(goalEvent(redirectedGoalId), 'app_crash');
+
+    const updateLines = [];
+    const updateRun = await setup({ baseUrl, adminPassword, updateBoards: true, log: (line) => updateLines.push(line) });
+    assert.deepEqual(updateRun, firstRun);
+    assert.deepEqual(updateLines.filter((line) => /updated|created|renamed/.test(line)), [
+      'goal Finished a task: renamed back from "Tasks finished"',
+      'goal Hit an error: updated to event app_error',
+      'board Website: updated to the layout',
+    ]);
+    assert.equal(goalName(renamedGoalId), 'Finished a task');
+    assert.equal(goalEvent(redirectedGoalId), 'app_error');
+    assert.equal(sql("SELECT count(*) FROM report WHERE type = 'goal'"), String(GOALS.length));
+    const websiteLayout = BOARD_LAYOUTS.find((layout) => layout.name === 'Website');
+    assert.equal(sql(`SELECT description FROM board WHERE board_id = '${websiteBoardId}'`), websiteLayout.description);
   });
 
   test('the MCP key lists the three apps and nothing else answers to it', async () => {

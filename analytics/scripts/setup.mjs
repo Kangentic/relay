@@ -11,7 +11,8 @@
 //   1. The stock admin/umami login gets UMAMI_ADMIN_PASSWORD. Later runs log in with it.
 //   2. A team, "Kangentic", owns the three apps, so a view-only member can read them.
 //   3. The three apps, each at the fixed id its client ships, with its pinned name and domain.
-//   4. The saved goals the Goal panels point at, found or created by name.
+//   4. The saved goals the Goal panels point at, found by name (or, when renamed in Umami, as the
+//      one other goal counting the event) or created.
 //   5. The four boards (Overview, Desktop, Website, Mobile), owned by the team so every member
 //      and the mcp key can read them. A board that exists is left as is.
 //   6. A view-only `mcp` user in the team, and one API key for it named "claude-mcp", written
@@ -20,12 +21,13 @@
 // Prints the ids as JSON, then each board's address to bookmark.
 //
 // BOARD_LAYOUTS below is the source of truth for the boards:
-//   --update-boards   also rewrites the four boards (and any goal whose event changed) to match
+//   --update-boards   also rewrites the four boards (and any goal renamed or counting another
+//                     event) to match
 //   --print-boards    prints the live boards in BOARD_LAYOUTS form and changes nothing, so a
 //                     tweak made in Umami's editor can be copied back here
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { isEntrypoint } from '../../scripts/lib/is-entrypoint.mjs';
 
 // Every app id is shipped by its client, so a rebuild from scratch must recreate the app with the
@@ -232,6 +234,13 @@ export function boardDefinitions({ websites, goals }) {
   }));
 }
 
+// Umami's editor stores a table's row limit as a string ('10'). A numeric string reads as its
+// number; anything else, the empty string included (which Number() would make 0), stays as it is.
+function numericLimit(limit) {
+  const isNumericString = typeof limit === 'string' && limit !== '' && !Number.isNaN(Number(limit));
+  return isNumericString ? Number(limit) : limit;
+}
+
 // The inverse of boardDefinitions for one board's stored parameters: ids back to app keys and goal
 // names. It drops what the layout never states (ids, sizes, entityType, empty strings) and reads
 // the editor's string row limits ('10') as numbers, so a board touched in Umami reads back equal.
@@ -251,9 +260,7 @@ export function layoutFromParameters(parameters, { websites, goals }) {
         layoutCell.goal = goalNameById[remainingProps.reportId] ?? remainingProps.reportId;
         delete remainingProps.reportId;
       }
-      if (typeof remainingProps.limit === 'string' && remainingProps.limit !== '' && !Number.isNaN(Number(remainingProps.limit))) {
-        remainingProps.limit = Number(remainingProps.limit);
-      }
+      if ('limit' in remainingProps) remainingProps.limit = numericLimit(remainingProps.limit);
       if (Object.keys(remainingProps).length > 0) layoutCell.props = remainingProps;
       return layoutCell;
     }));
@@ -294,23 +301,55 @@ export function createClient(baseUrl) {
   return { call, must, login };
 }
 
+// Shared by setup() and printBoards(), so the two read the server the same way.
+async function findTeam(client, asAdmin) {
+  return listOf(await client.must('GET', '/api/teams?pageSize=100', asAdmin))
+    .find((candidate) => candidate.name === TEAM_NAME);
+}
+async function listGoals(client, asAdmin, websiteId) {
+  return listOf(await client.must('GET', `/api/websites/${websiteId}/goals?pageSize=100`, asAdmin));
+}
+
 async function convergeGoals({ client, asAdmin, websites, updateBoards, log }) {
   const goalIds = {};
+  const layoutGoalNames = new Set(GOALS.map((goal) => goal.name));
   for (const app of APPS) {
     const wanted = GOALS.filter((goal) => goal.app === app.key);
     if (wanted.length === 0) continue;
     const websiteId = websites[app.key];
-    const saved = listOf(await client.must('GET', `/api/websites/${websiteId}/goals?pageSize=100`, asAdmin));
+    const saved = await listGoals(client, asAdmin, websiteId);
     for (const goal of wanted) {
       const parameters = { type: 'event', value: goal.event };
+      const countsEvent = (candidate) => candidate.parameters?.type === parameters.type && candidate.parameters?.value === parameters.value;
       let existing = saved.find((candidate) => candidate.name === goal.name);
+      if (!existing) {
+        // A goal renamed in Umami is no longer found by name, and creating one would leave two
+        // goals counting the same event. Adopt the one goal of this app that counts it, unless
+        // another layout goal owns that name or this run already took it. Two or more such goals
+        // are ambiguous, so a new one is created.
+        const claimedIds = new Set(Object.values(goalIds));
+        const sameEvent = saved.filter((candidate) => countsEvent(candidate)
+          && !layoutGoalNames.has(candidate.name)
+          && !claimedIds.has(candidate.id));
+        if (sameEvent.length === 1) existing = sameEvent[0];
+      }
       if (!existing) {
         existing = await client.must('POST', `/api/websites/${websiteId}/goals`, {
           ...asAdmin,
           body: { name: goal.name, parameters },
         });
         log(`goal ${goal.name}: created`);
-      } else if (existing.parameters?.type !== parameters.type || existing.parameters?.value !== parameters.value) {
+      } else if (existing.name !== goal.name) {
+        if (updateBoards) {
+          await client.must('POST', `/api/websites/${websiteId}/goals/${existing.id}`, {
+            ...asAdmin,
+            body: { name: goal.name, parameters },
+          });
+          log(`goal ${goal.name}: renamed back from "${existing.name}"`);
+        } else {
+          log(`goal ${goal.name}: found as "${existing.name}", the one goal counting ${goal.event}; left as named (--update-boards renames it back)`);
+        }
+      } else if (!countsEvent(existing)) {
         if (updateBoards) {
           await client.must('POST', `/api/websites/${websiteId}/goals/${existing.id}`, {
             ...asAdmin,
@@ -349,8 +388,7 @@ export async function setup({ baseUrl, adminPassword, mcpPassword, mcpKeyOut, up
   const asAdmin = { token: adminToken };
 
   // 2. The team.
-  const teams = listOf(await client.must('GET', '/api/teams?pageSize=100', asAdmin));
-  let team = teams.find((candidate) => candidate.name === TEAM_NAME);
+  let team = await findTeam(client, asAdmin);
   if (!team) {
     // Answers [team, the owner's membership].
     const created = await client.must('POST', '/api/teams', { ...asAdmin, body: { name: TEAM_NAME } });
@@ -473,15 +511,12 @@ export async function printBoards({ baseUrl, adminPassword }) {
   const adminToken = await client.login('admin', adminPassword);
   if (!adminToken) throw new Error('admin login failed');
   const asAdmin = { token: adminToken };
-  const team = listOf(await client.must('GET', '/api/teams?pageSize=100', asAdmin))
-    .find((candidate) => candidate.name === TEAM_NAME);
+  const team = await findTeam(client, asAdmin);
   if (!team) throw new Error(`no team named ${TEAM_NAME}`);
   const websites = Object.fromEntries(APPS.map((app) => [app.key, app.id]));
   const goals = {};
   for (const app of APPS) {
-    for (const goal of listOf(await client.must('GET', `/api/websites/${app.id}/goals?pageSize=100`, asAdmin))) {
-      goals[goal.name] = goal.id;
-    }
+    for (const goal of await listGoals(client, asAdmin, app.id)) goals[goal.name] = goal.id;
   }
   const boards = listOf(await client.must('GET', `/api/teams/${team.id}/boards?pageSize=100`, asAdmin));
   const layoutOrder = (name) => {
@@ -498,19 +533,44 @@ export async function printBoards({ baseUrl, adminPassword }) {
     }));
 }
 
+// The command line. An unknown or misspelled flag, a flag where the key file belongs, or two modes
+// at once stops the run before it reaches the server, rather than running as a plain run or
+// writing the key to a file named after a flag.
+export function parseCommandLine(args) {
+  const { values } = parseArgs({
+    args,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      'mcp-key-out': { type: 'string' },
+      'update-boards': { type: 'boolean' },
+      'print-boards': { type: 'boolean' },
+    },
+  });
+  const commandLine = {
+    mcpKeyOut: values['mcp-key-out'],
+    updateBoards: values['update-boards'] === true,
+    printBoards: values['print-boards'] === true,
+  };
+  if (commandLine.printBoards && (commandLine.updateBoards || commandLine.mcpKeyOut !== undefined)) {
+    throw new Error('--print-boards changes nothing, so it takes no other flag');
+  }
+  return commandLine;
+}
+
 if (isEntrypoint(import.meta.url)) {
+  const commandLine = parseCommandLine(process.argv.slice(2));
   const baseUrl = process.env.UMAMI_URL ?? 'http://127.0.0.1:3310';
-  if (process.argv.includes('--print-boards')) {
+  if (commandLine.printBoards) {
     const layouts = await printBoards({ baseUrl, adminPassword: process.env.UMAMI_ADMIN_PASSWORD });
     console.log(JSON.stringify(layouts, null, 2));
   } else {
-    const keyFlag = process.argv.indexOf('--mcp-key-out');
     const result = await setup({
       baseUrl,
       adminPassword: process.env.UMAMI_ADMIN_PASSWORD,
       mcpPassword: process.env.UMAMI_MCP_PASSWORD,
-      mcpKeyOut: keyFlag > 0 ? process.argv[keyFlag + 1] : undefined,
-      updateBoards: process.argv.includes('--update-boards'),
+      mcpKeyOut: commandLine.mcpKeyOut,
+      updateBoards: commandLine.updateBoards,
     });
     console.log(JSON.stringify(result, null, 2));
     // Team boards open in the team's context; bookmark these.

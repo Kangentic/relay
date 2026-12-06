@@ -75,6 +75,13 @@ test('the session salt is fixed, so an install is one user across months', () =>
   assert.ok(!['day', 'daily', 'week', 'weekly', 'month', 'monthly'].includes(saltRotation.toLowerCase()), `SALT_ROTATION=${saltRotation} rotates`);
 });
 
+test('every icon comes from kangentic.com\'s /app-icons/, keyed by Umami\'s {{domain}} placeholder', () => {
+  // analytics/README.md, "Boards" > "App icons": kangentic.com serves the app marks for the three
+  // app domains there and sends every other domain to DuckDuckGo. A typo in the placeholder blanks
+  // every icon on every board.
+  assert.equal(config.services.umami.environment?.FAVICON_URL, 'https://kangentic.com/app-icons/{{domain}}');
+});
+
 test('images are pinned by digest', () => {
   for (const [name, service] of services) {
     assert.match(service.image, /:[^@]+@sha256:[0-9a-f]{64}$/, `${name} is not pinned to a tag and digest`);

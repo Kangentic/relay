@@ -18,11 +18,13 @@ All notable changes to this project are documented in this file. The format is b
 
 - **Four team-owned analytics boards, defined in `analytics/scripts/setup.mjs`.**
   - Overview, Desktop, Website and Mobile replace the admin-only "Daily" and "All products" boards.
-    Each leads with active users.
+    Each leads with active users. The script never deletes a board, so the old two stay on the
+    server until someone deletes them in Umami (`analytics/README.md`, "Boards").
   - They belong to the Kangentic team, so view-only members and the `mcp` key can read them.
   - `BOARD_LAYOUTS` is the source of truth, pinned panel for panel by the new
     `analytics/test/boards.test.mjs`. A plain run never overwrites a board, `--update-boards`
-    pushes a layout change, and `--print-boards` reads an editor tweak back.
+    pushes a layout change, and `--print-boards` reads an editor tweak back. An unknown flag stops
+    the run before it reaches the server.
   - The script also pins the three app ids and names (Desktop, Website, Mobile) and creates the
     seven saved goals the Goal panels read.
   - Umami's `FAVICON_URL` now points at kangentic.com, which serves the app marks from
