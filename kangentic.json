@@ -9,6 +9,66 @@
       "color": "#6b7280"
     },
     {
+      "id": "412ef29a-1ec3-4d69-928c-16e2610bdf83",
+      "name": "Design",
+      "description": "Draws a design canvas and revises it until the owner signs it off, by typing \"signed off\" or moving the card. For work whose result someone looks at: the /admin dashboard, or a docs figure. Most relay work is headless and skips it. Only a person moves a card out of it.",
+      "icon": "brush",
+      "color": "#ec4899",
+      "autoSpawn": true,
+      "permissionMode": "auto",
+      "modelOverride": "opus",
+      "effortOverride": "xhigh",
+      "automations": {
+        "onEnter": [
+          {
+            "name": "Design contract",
+            "type": "send_message",
+            "message": "Design phase. Draw the design canvas for this task as a Claude artifact, render-check it, and revise it from the owner's feedback. Write no feature code and make no commits. Before you write to the worktree, call kangentic_get_current_task: while the card is in Design, write only the canvas, plus whatever /preview itself writes (its npm install, and its gitignored seed under .kangentic/). For anything in the /admin dashboard, check the real page against the canvas with /preview and the task's Browser pane rather than reasoning about it. End each turn with the open decisions by number, the canvas link, then the line \"To sign off, type signed off or move the card to Planning.\" The owner signs off by typing \"signed off\" or by moving this card to Planning. A mode switch, or a reply that answers every open item, is not sign-off. When the owner's message signs off, record the picks on the canvas, take your recommendation on any decision still open, append the signed-off design to the task description with kangentic_update_task, and end your turn. The board moves the card. Never move this card yourself. If the owner asks to shelve the design, append the canvas link to the task description with kangentic_update_task, then end your turn with the line \"Design: shelved\", and leave the sign-off line off that turn.",
+            "mode": "immediate"
+          }
+        ],
+        "onTurnEnd": [
+          {
+            "name": "Shelved",
+            "type": "move_to_column",
+            "condition": {
+              "text": "Design: shelved"
+            },
+            "targetColumn": "To Do"
+          },
+          {
+            "name": "On to Planning",
+            "type": "move_to_column",
+            "condition": {
+              "text": {
+                "from": "user",
+                "patterns": [
+                  "*signed off*",
+                  "*design approved*",
+                  "*design is approved*",
+                  "!*not signed off*",
+                  "!*not approved*",
+                  "!*type signed off*",
+                  "!*typing signed off*",
+                  "!*signed off except*"
+                ]
+              }
+            },
+            "maxRuns": 1,
+            "targetColumn": "Planning"
+          }
+        ],
+        "onExit": [
+          {
+            "name": "Signed off",
+            "type": "send_message",
+            "message": "The design is signed off, and this card moved to {{toColumn}}. In Planning, call EnterPlanMode and write the implementation plan against the signed-off canvas. In Executing, build it against the signed-off canvas.",
+            "mode": "immediate"
+          }
+        ]
+      }
+    },
+    {
       "id": "fd95ca95-d4fa-450e-9ea1-295831476e8b",
       "name": "Planning",
       "description": "Reads the code and writes the implementation plan in plan mode. For work whose approach is not settled: a feature, or a fix that spans several areas. A small, well-understood change can skip it.",

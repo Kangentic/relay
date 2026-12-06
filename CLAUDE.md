@@ -297,14 +297,24 @@ or `--no-file-parallelism`.
   **Merge** column runs `/merge-pull-request` (merge, pull back to local `main`), and the
   **Release** column runs `/release` (promote the changelog, tag `vX.Y.Z`, ship). For a
   deliberate direct quick-push, use `/merge-back`.
+- **Design is a person's gate, and most relay work skips it.** The **Design** column sits between
+  To Do and Planning for the rare task whose result someone looks at: the `/admin` dashboard
+  (`src/http/adminPage.ts`, previewed with `/preview`) or a docs figure. Everything else here is
+  headless byte-forwarding with nothing to draw. Its agent draws a canvas as an artifact, revises
+  it, and writes no feature code and no commits. It is the one column no agent line moves a card
+  forward out of: the only way on is the owner typing `signed off` or dragging the card, read by
+  the "On to Planning" row's Text match on the **owner's message** rather than the agent's last
+  line (`"condition": { "text": { "from": "user", "patterns": [...] } }`). The agent's one outcome
+  line, `Design: shelved`, sends the card back to To Do. Ported from the sibling `kangentic`
+  board, with its throwaway Playwright capture spec dropped, since that tier is not ported here.
 - **The board advances itself, on the last line of each turn.** Every column's
   "On agent turn end" rows in `kangentic.json` are Text matches read against the final line of
   the agent's message, so a card walks Executing -> Code Review -> Testing -> Merge -> Release ->
   Done without anyone dragging it. The lines are a contract, not prose:
-  `Findings: applied`, `Verdict: Ready` / `Verdict: Blocked`, `PR: ready to merge`, `PR: merged`,
-  `PR: checks red`, and `Release: shipped`. `test/boardTurnEndContracts.test.ts` fails when a
-  skill and the row that reads it drift apart, because nothing else would: a drifted card simply
-  waits in its column forever. **Only the last line decides**, which is why
+  `Design: shelved`, `Findings: applied`, `Verdict: Ready` / `Verdict: Blocked`,
+  `PR: ready to merge`, `PR: merged`, `PR: checks red`, and `Release: shipped`.
+  `test/boardTurnEndContracts.test.ts` fails when a skill and the row that reads it drift apart,
+  because nothing else would: a drifted card simply waits in its column forever. **Only the last line decides**, which is why
   `scripts/review-verdict.mjs` prints the blockers above the verdict. Printing no outcome line,
   or deliberately ending on a line no row matches, is how a skill leaves a card where it is for
   a person: `/code-review` does the latter with its `Needs owner:` line.
