@@ -89,7 +89,7 @@ analytics/            # Umami on the relay box, fenced; its own compose project,
   systemd/            # nightly backup and monthly 13-month id swap timers
   scripts/            # backup, restore, rekey, delete-install (bash); setup, replay, rename (node)
   sql/                # read-only role, id swap, delete one install, their identity guard
-  test/               # node:test: compose invariants, and jobs against a throwaway stack
+  test/               # node:test: compose invariants, board definitions, and jobs against a throwaway stack
 ```
 
 **Nothing under `analytics/` may reach the relay's deploy path.** A change to `.dockerignore`,

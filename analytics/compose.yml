@@ -114,6 +114,12 @@ services:
       # The client address comes from Cloudflare's own header only. Umami otherwise checks
       # True-Client-IP first, which a client could send for itself.
       CLIENT_IP_HEADER: cf-connecting-ip
+      # Every icon Umami draws (each app's, and every referrer's) comes from this one template.
+      # kangentic.com's _redirects answers for the three app domains with the app marks from
+      # @kangentic/branding (resources/web/app-*.svg) and sends every other domain to DuckDuckGo,
+      # Umami's own default, so referrers keep their favicons. Blank icons everywhere mean
+      # kangentic.com stopped answering /app-icons/.
+      FAVICON_URL: "https://kangentic.com/app-icons/{{domain}}"
     labels:
       # A single-file bind mount keeps the inode it was created with, and git replaces a file
       # it updates with a new inode, so a changed label file would never reach a running

@@ -16,6 +16,19 @@ All notable changes to this project are documented in this file. The format is b
   to check them on the box. Docs and comments only; neither the relay nor the analytics stack
   changes behavior.
 
+- **Four team-owned analytics boards, defined in `analytics/scripts/setup.mjs`.**
+  - Overview, Desktop, Website and Mobile replace the admin-only "Daily" and "All products" boards.
+    Each leads with active users.
+  - They belong to the Kangentic team, so view-only members and the `mcp` key can read them.
+  - `BOARD_LAYOUTS` is the source of truth, pinned panel for panel by the new
+    `analytics/test/boards.test.mjs`. A plain run never overwrites a board, `--update-boards`
+    pushes a layout change, and `--print-boards` reads an editor tweak back.
+  - The script also pins the three app ids and names (Desktop, Website, Mobile) and creates the
+    seven saved goals the Goal panels read.
+  - Umami's `FAVICON_URL` now points at kangentic.com, which serves the app marks from
+    `@kangentic/branding` and sends every other domain to DuckDuckGo.
+  - Only the analytics stack changes; the relay does not.
+
 ## [0.5.1] - 2026-12-04
 
 **Deploy note:** the release's version bump in `package.json` trips the deploy's skip gate, so the

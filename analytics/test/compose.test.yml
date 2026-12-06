@@ -5,3 +5,10 @@ services:
   umami:
     ports:
       - "127.0.0.1:${ANALYTICS_TEST_PORT:-3311}:3000"
+    environment:
+      # The test's sql() runs psql with spawnSync, which blocks Node's event loop for about a
+      # second a call, and fetch only starts timing an idle connection once the loop runs again.
+      # With Umami's default (Next's standalone server.js reads KEEP_ALIVE_TIMEOUT, else Node's
+      # 5 s), a test that followed several sql() calls sent its first request down a connection
+      # Umami had already closed ("other side closed"). Ten minutes outlasts every gap in the run.
+      KEEP_ALIVE_TIMEOUT: "600000"

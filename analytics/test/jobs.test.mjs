@@ -1,7 +1,9 @@
 // Runs the analytics stack from analytics/compose.yml (the pinned images, a throwaway project) and
 // checks the parts that would hurt to get wrong in production:
-//   - setup.mjs: the fixed Desktop id, the three apps in a team, the boards, and a view-only MCP
-//     key that reads the apps over /mcp; a second run changes nothing.
+//   - setup.mjs: the three apps at their pinned ids and names in a team, the saved goals, the
+//     team's four boards exactly as boardDefinitions() builds them, and a view-only MCP key that
+//     reads the apps over /mcp and the boards and goals over REST; a second run changes nothing,
+//     a plain run never overwrites a board, and --update-boards restores one.
 //   - a desktop-shaped /api/send lands with the install id as the session's distinct id only.
 //   - the 13-month id swap: every count per app-day unchanged, no install id left before the
 //     cutoff, nothing after the cutoff touched, the dry run changes nothing, and a rerun is a no-op.
@@ -23,7 +25,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DESKTOP_WEBSITE_ID, setup } from '../scripts/setup.mjs';
+import {
+  BOARD_LAYOUTS,
+  DESKTOP_WEBSITE_ID,
+  GOALS,
+  MOBILE_WEBSITE_ID,
+  WEBSITE_WEBSITE_ID,
+  boardDefinitions,
+  createClient,
+  printBoards,
+  setup,
+} from '../scripts/setup.mjs';
 
 const analyticsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const projectName = `analytics-test-${process.pid}`;
@@ -113,18 +125,27 @@ after(() => {
   }
   fs.rmSync(workDirectory, { recursive: true, force: true });
 });
-
 describe('setup.mjs', () => {
   let firstRun;
   const keyFile = path.join(workDirectory, 'mcp-key');
+  const storedParameters = (boardName) => JSON.parse(sql(`SELECT parameters FROM board WHERE name = '${boardName}'`));
 
-  test('creates the apps with the fixed Desktop id, the boards and a view-only MCP key', async () => {
+  test('creates the apps at their pinned ids, the goals, the team\'s four boards and a view-only MCP key', async () => {
     const logLines = [];
     firstRun = await setup({ baseUrl, adminPassword, mcpPassword, mcpKeyOut: keyFile, log: (line) => logLines.push(line) });
-    assert.equal(firstRun.websites.desktop, DESKTOP_WEBSITE_ID);
-    assert.ok(firstRun.websites.web && firstRun.websites.mobile);
-    assert.equal(sql(`SELECT count(*) FROM website WHERE team_id = '${firstRun.teamId}' AND deleted_at IS NULL`), '3');
-    assert.equal(sql("SELECT string_agg(name, ',' ORDER BY name) FROM board"), 'All products,Daily');
+    assert.deepEqual(firstRun.websites, { desktop: DESKTOP_WEBSITE_ID, web: WEBSITE_WEBSITE_ID, mobile: MOBILE_WEBSITE_ID });
+    assert.equal(
+      sql(`SELECT string_agg(name || '=' || domain, ',' ORDER BY name) FROM website WHERE team_id = '${firstRun.teamId}' AND deleted_at IS NULL`),
+      'Desktop=desktop.kangentic.com,Mobile=mobile.kangentic.com,Website=kangentic.com',
+    );
+    assert.equal(sql("SELECT count(*) FROM report WHERE type = 'goal'"), String(GOALS.length));
+    assert.deepEqual(Object.keys(firstRun.goals).sort(), GOALS.map((goal) => goal.name).sort());
+    // Owned by the team, so its members and the mcp key read them; no user owns a board.
+    assert.equal(sql(`SELECT string_agg(name, ',' ORDER BY name) FROM board WHERE team_id = '${firstRun.teamId}'`), 'Desktop,Mobile,Overview,Website');
+    assert.equal(sql('SELECT count(*) FROM board WHERE user_id IS NOT NULL'), '0');
+    for (const definition of boardDefinitions({ websites: firstRun.websites, goals: firstRun.goals })) {
+      assert.deepEqual(storedParameters(definition.name), { rows: definition.rows }, definition.name);
+    }
     assert.equal(sql("SELECT role FROM \"user\" WHERE username = 'mcp'"), 'view-only');
     assert.equal(sql("SELECT count(*) FROM \"user\" WHERE username = 'admin' AND password LIKE '$2%'"), '1');
     assert.match(fs.readFileSync(keyFile, 'utf8'), /^umami_/);
@@ -134,9 +155,34 @@ describe('setup.mjs', () => {
     const logLines = [];
     const secondRun = await setup({ baseUrl, adminPassword, mcpPassword, mcpKeyOut: keyFile, log: (line) => logLines.push(line) });
     assert.deepEqual(secondRun, firstRun);
-    assert.ok(logLines.every((line) => !/created|replaced|moved|added/.test(line)), logLines.join('\n'));
-    assert.equal(sql('SELECT count(*) FROM board'), '2');
+    assert.ok(logLines.every((line) => !/created|replaced|moved|added|renamed|updated/.test(line)), logLines.join('\n'));
+    assert.equal(sql('SELECT count(*) FROM board'), '4');
+    assert.equal(sql("SELECT count(*) FROM report WHERE type = 'goal'"), String(GOALS.length));
     assert.equal(sql('SELECT count(*) FROM api_key'), '1');
+  });
+
+  test('a plain run restores app names and leaves an edited board alone; --update-boards restores the board', async () => {
+    const client = createClient(baseUrl);
+    const asAdmin = { token: await client.login('admin', adminPassword) };
+    await client.must('POST', `/api/websites/${WEBSITE_WEBSITE_ID}`, { ...asAdmin, body: { name: 'kangentic.com' } });
+    await client.must('POST', `/api/boards/${firstRun.boards.Desktop}`, { ...asAdmin, body: { parameters: { rows: [] } } });
+
+    const plainLines = [];
+    const plainRun = await setup({ baseUrl, adminPassword, log: (line) => plainLines.push(line) });
+    assert.deepEqual(plainRun, firstRun);
+    assert.ok(plainLines.some((line) => line.startsWith('app web: renamed')), plainLines.join('\n'));
+    assert.equal(sql("SELECT name FROM website WHERE domain = 'kangentic.com' AND deleted_at IS NULL"), 'Website');
+    assert.deepEqual(storedParameters('Desktop'), { rows: [] }, 'a plain run never overwrites a board');
+
+    const updateLines = [];
+    const updateRun = await setup({ baseUrl, adminPassword, updateBoards: true, log: (line) => updateLines.push(line) });
+    assert.deepEqual(updateRun, firstRun, 'the update keeps every board and goal id');
+    assert.deepEqual(updateLines.filter((line) => /updated|created|renamed/.test(line)), ['board Desktop: updated to the layout']);
+    const desktop = boardDefinitions({ websites: firstRun.websites, goals: firstRun.goals }).find((board) => board.name === 'Desktop');
+    assert.deepEqual(storedParameters('Desktop'), { rows: desktop.rows });
+    assert.equal(sql('SELECT count(*) FROM board'), '4');
+
+    assert.deepEqual(await printBoards({ baseUrl, adminPassword }), BOARD_LAYOUTS);
   });
 
   test('the MCP key lists the three apps and nothing else answers to it', async () => {
@@ -177,6 +223,30 @@ describe('setup.mjs', () => {
       body: JSON.stringify({ name: 'nope', domain: 'nope.example' }),
     });
     assert.notEqual(createAttempt.status, 200);
+  });
+
+  test('the MCP key reads the team\'s boards and the goals admin saved, and cannot change a board', async () => {
+    const key = fs.readFileSync(keyFile, 'utf8').trim();
+    const asKey = { headers: { authorization: `Bearer ${key}` } };
+    const teamBoards = await fetch(`${baseUrl}/api/teams/${firstRun.teamId}/boards?pageSize=100`, asKey);
+    const teamBoardsText = await teamBoards.text();
+    assert.equal(teamBoards.status, 200, teamBoardsText);
+    assert.deepEqual(JSON.parse(teamBoardsText).data.map((board) => board.name).sort(), ['Desktop', 'Mobile', 'Overview', 'Website']);
+    const board = await fetch(`${baseUrl}/api/boards/${firstRun.boards.Desktop}`, asKey);
+    assert.equal(board.status, 200, await board.text());
+    // A Goal panel loads its saved goal as the viewer: one admin saved must resolve for a
+    // view-only team member.
+    const goalName = 'Started an agent session';
+    const goal = await fetch(`${baseUrl}/api/websites/${DESKTOP_WEBSITE_ID}/goals/${firstRun.goals[goalName]}`, asKey);
+    const goalText = await goal.text();
+    assert.equal(goal.status, 200, goalText);
+    assert.equal(JSON.parse(goalText).name, goalName);
+    const editAttempt = await fetch(`${baseUrl}/api/boards/${firstRun.boards.Desktop}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ name: 'nope' }),
+    });
+    assert.notEqual(editAttempt.status, 200);
   });
 });
 
