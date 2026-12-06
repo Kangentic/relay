@@ -1,11 +1,20 @@
 // The four Umami boards as signed off on task #30's canvas (6 Dec 2026), pinned cell by cell, and
-// the rules that keep a layout renderable on the pinned Umami (3.5.1). Needs no Docker: it reads
-// analytics/scripts/setup.mjs only. jobs.test.mjs proves the same layouts against a real server.
+// the rules that keep a layout renderable on the pinned Umami (3.5.1), and the command line that
+// picks how a run treats them. Needs no Docker: it reads analytics/scripts/setup.mjs only.
+// jobs.test.mjs proves the same layouts against a real server.
 //
 //   node --test analytics/test/boards.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APPS, BOARD_LAYOUTS, GOALS, boardDefinitions, layoutFromParameters, stableId } from '../scripts/setup.mjs';
+import {
+  APPS,
+  BOARD_LAYOUTS,
+  GOALS,
+  boardDefinitions,
+  layoutFromParameters,
+  parseCommandLine,
+  stableId,
+} from '../scripts/setup.mjs';
 
 // From Umami 3.5.1: the component types and metric types in
 // https://github.com/umami-software/umami/blob/v3.5.1/src/app/(main)/boards/boardComponentRegistry.tsx
@@ -131,7 +140,7 @@ test('active users lead every board, and the apps never show page-view metrics',
     Mobile: 'EventsMetricsBar mobile "Active users"',
   });
   // Views, bounce rate and session length mean nothing for an app that sends one page view per
-  // hour while it is open (decision 8).
+  // hour while it is open (the BOARD_LAYOUTS comment in setup.mjs).
   for (const layoutCell of allCells.filter((candidate) => candidate.app !== 'web')) {
     assert.notEqual(layoutCell.type, 'WebsiteMetricsBar', `${layoutCell.board}: ${panelSummary(layoutCell)}`);
   }
@@ -182,4 +191,38 @@ test('--print-boards reads a stored board back as its layout, even after Umami\'
     };
     assert.deepEqual(layoutFromParameters(touched, { websites, goals }), BOARD_LAYOUTS[boardIndex].rows);
   }
+});
+
+test('--print-boards shows a goal or app it cannot name by its raw id, and leaves a blank limit blank', () => {
+  const deletedGoalId = '00000000-0000-4000-8000-0000000000ff';
+  const otherWebsiteId = '00000000-0000-4000-8000-0000000000fe';
+  const stored = {
+    rows: [{
+      columns: [
+        { component: { type: 'Goal', entityId: websites.desktop, title: 'Gone', props: { reportId: deletedGoalId } } },
+        { component: { type: 'MetricsTable', entityId: otherWebsiteId, props: { type: 'path', limit: '' } } },
+      ],
+    }],
+  };
+  assert.deepEqual(layoutFromParameters(stored, { websites, goals }), [[
+    { type: 'Goal', app: 'desktop', title: 'Gone', goal: deletedGoalId },
+    { type: 'MetricsTable', app: otherWebsiteId, props: { type: 'path', limit: '' } },
+  ]]);
+});
+
+test('the command line takes only the flags it knows, one mode at a time', () => {
+  assert.deepEqual(parseCommandLine([]), { mcpKeyOut: undefined, updateBoards: false, printBoards: false });
+  assert.deepEqual(
+    parseCommandLine(['--mcp-key-out', 'mcp-key', '--update-boards']),
+    { mcpKeyOut: 'mcp-key', updateBoards: true, printBoards: false },
+  );
+  assert.deepEqual(parseCommandLine(['--print-boards']), { mcpKeyOut: undefined, updateBoards: false, printBoards: true });
+  // A flag where the key file belongs would otherwise become the key file's name.
+  assert.throws(() => parseCommandLine(['--mcp-key-out', '--update-boards']), { code: 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' });
+  assert.throws(() => parseCommandLine(['--mcp-key-out']), { code: 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' });
+  // A misspelled flag would otherwise run as a plain run, which leaves every board as it is.
+  assert.throws(() => parseCommandLine(['--update-board']), { code: 'ERR_PARSE_ARGS_UNKNOWN_OPTION' });
+  assert.throws(() => parseCommandLine(['mcp-key']), { code: 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL' });
+  assert.throws(() => parseCommandLine(['--print-boards', '--update-boards']), /takes no other flag/);
+  assert.throws(() => parseCommandLine(['--print-boards', '--mcp-key-out', 'mcp-key']), /takes no other flag/);
 });

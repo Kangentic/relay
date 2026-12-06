@@ -187,7 +187,8 @@ Done once; a rebuild follows "Rebuilding the box" instead.
    - the team's four boards (see "Boards");
    - the view-only `mcp` user and its API key.
 
-   Re-running it changes nothing. Keep the admin and mcp passwords and the key in
+   A second run changes nothing; "Boards" says what a later run restores and what it leaves
+   alone. Keep the admin and mcp passwords and the key in
    `/opt/analytics/secrets/` (mode 0600) and in the owner's password manager. Then, in Umami,
    under Settings > Preferences, set Language to English (UK) and Date range to Last 24 hours.
    Both settings are per browser.
@@ -368,8 +369,8 @@ component exists in the pinned Umami. How each run treats the server:
 
 - **A plain run** creates what is missing and overwrites no board, so an edit made in Umami's
   editor survives it. App names and ids are pinned identity, so a plain run restores those.
-- **`--update-boards`** rewrites the four boards, and any goal whose event changed, to match the
-  script. The deploy never runs `setup.mjs`, so after a layout change merges, run it once against
+- **`--update-boards`** rewrites the four boards, and any goal renamed or counting another event,
+  to match the script. The deploy never runs `setup.mjs`, so after a layout change merges, run it once against
   the server:
   ```
   UMAMI_URL=https://analytics.kangentic.com UMAMI_ADMIN_PASSWORD=<admin password> \
@@ -386,7 +387,14 @@ The script ends by printing each board's address
 date range, so each opens on the Preferences default (Last 24 hours).
 
 **Goal panels** read seven saved goals (the share of an app's users who sent an event), found by
-name, so a goal's name must stay unique.
+name, so a goal's name must stay unique. A goal renamed in Umami is found again as the one other
+goal of its app counting the same event: a plain run keeps the new name, and `--update-boards`
+restores the script's. With two or more such goals there is no telling which one is meant, so the
+run creates the goal again.
+
+**The boards they replace.** The first stand-up (2026-12-05) made two boards owned by `admin`,
+"Daily" and "All products", in admin's personal list. The script no longer knows them and never
+deletes a board, so delete those two by hand in Umami once the four team boards exist.
 
 **Versions.** Desktop's Versions panel reads the page title, which the app sets to
 "Kangentic 0.70.0" until kangentic #1367 sends the bare version; until then a release shows under
