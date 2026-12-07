@@ -7,43 +7,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- **The analytics runbook matches the live setup (`analytics/README.md`).** First stand-up walks
-  Cloudflare's current dashboard for the `analytics` tunnel, its token and its published route;
-  "The rate rule" gives the rule's location, name, exact expression and settings, and notes that it
-  takes the zone's only Free-plan rate-limiting slot; and the Hetzner data processing agreement the
-  public privacy policy relies on is recorded. healthchecks.io is dropped: the nightly backup and
-  the monthly id swap no longer alarm on failure, and a new "Checking the timers" section says how
-  to check them on the box. Docs and comments only; neither the relay nor the analytics stack
-  changes behavior.
-
-- **Four team-owned analytics boards, defined in `analytics/scripts/setup.mjs`.**
-  - Overview, Desktop, Website and Mobile replace the admin-only "Daily" and "All products" boards.
-    Each leads with active users. The script never deletes a board, so the old two stay on the
-    server until someone deletes them in Umami (`analytics/README.md`, "Boards").
-  - They belong to the Kangentic team, so view-only members and the `mcp` key can read them.
-  - `BOARD_LAYOUTS` is the source of truth, pinned panel for panel by the new
-    `analytics/test/boards.test.mjs`. A plain run never overwrites a board, `--update-boards`
-    pushes a layout change, and `--print-boards` reads an editor tweak back. An unknown flag stops
-    the run before it reaches the server.
-  - The script also pins the three app ids and names (Desktop, Website, Mobile) and creates the
-    seven saved goals the Goal panels read.
-  - Umami's `FAVICON_URL` now points at kangentic.com, which serves the app marks from
-    `@kangentic/branding` and sends every other domain to DuckDuckGo.
-  - Only the analytics stack changes; the relay does not.
-
-- **The analytics runbook says how far "Users" is from installs (`analytics/README.md`, "How
-  "Users" counts").**
-  - Measured on 2026-12-06, live desktop traffic ran about 1.4 sessions per install. No extra
-    session changed city, so the cause is a new address within one city, on one network or on two
-    such as home and work.
-  - The Aptabase import added 332 sessions with no install id in that week alone. Each counts as a
-    user in any range that reaches back into the import, and Desktop's week-over-week change reads
-    as a fall until about 2026-12-22.
-  - Umami's ranges are aligned, not rolling: Last 24 hours covers up to 25 hours and Last 7 days
-    covers 8 calendar days, so a count by hand over a rolling window reads lower than the board.
-  - Upstream, umami-software/umami#4860 asks for counting by install id. The runbook says what to
-    do if it lands, and the two fallbacks if it does not.
-  - Docs and comments only.
+- **The analytics stack moved to its own repo, Kangentic/analytics.** `analytics/`, its two
+  workflows (`analytics.yml`, `analytics-monitor.yml`) and its part of `infra/hetzner/provision.sh`
+  (the analytics CI key line in the deploy user's `authorized_keys`, `/opt/analytics`, and the
+  `analytics-data` volume mount) are gone from this repo. Kangentic/analytics now provisions and
+  deploys the stack itself, as its own box user, and shares only the server with the relay
+  (`infra/README.md`, "Analytics on the same box"). Nothing about the relay changes.
 
 ## [0.5.1] - 2026-12-04
 

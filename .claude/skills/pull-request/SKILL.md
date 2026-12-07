@@ -11,8 +11,9 @@ Commit, rebase, create a pull request, and drive its CI checks to all-green. Thi
 GitHub Actions PR checks instead of running it on the local machine, then auto-fixes any
 failures until the PR is green.
 
-It **never merges**. When the PR is green, the user manually moves the task Testing -> Merge,
-where `/merge-pull-request` merges it and pulls the result back into the local `main` checkout.
+It **never merges**. When the PR is green, it ends on `PR: ready to merge`, the "On to Merge"
+automation moves the task Testing -> Merge, and `/merge-pull-request` merges it there and pulls
+the result back into the local `main` checkout.
 
 **Usage:** `/pull-request [commit message]`
 

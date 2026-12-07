@@ -78,9 +78,13 @@ or create the records by hand in the dashboard.
 6. Trigger a manual deploy (`workflow_dispatch` on `deploy.yml`) or merge a commit to main. The
    deploy pushes the `.env` and Origin CA cert/key to the box (see "Secrets" below) on every run, so
    the first deploy is also what delivers them.
+7. Hosted box only: Kangentic's analytics shares this server, and this script does not set it up.
+   From a checkout of [Kangentic/analytics](https://github.com/Kangentic/analytics), run
+   `kangentic/deploy/install-box.sh`, then that repo's deploy, straight after it (see "Analytics on
+   the same box" below).
 
 Self-hosters: everything through step 4 is optional (you can front the relay with anything, or
-nothing at all - see the base `Caddyfile.example` for a Cloudflare-free alternative). Steps 5-6 do
+nothing at all - see the base `Caddyfile.example` for a Cloudflare-free alternative). Steps 5-7 do
 not apply; just run `docker compose up -d` per the main README.
 
 ### Why no required reviewer on the production environment
@@ -673,22 +677,30 @@ stretch, check manually: `ssh deploy@relay-ashburn-us-east.kangentic.com "openss
 
 ## Analytics on the same box
 
-Kangentic's Umami analytics runs on this box as its own compose project (`analytics`), fenced by
-hard memory caps with no swap and `oom_score_adj` 1000, reached only through its own Cloudflare
-Tunnel, with Postgres on a separate Hetzner Volume. Its runbook is `analytics/README.md`. Three
-points matter from the relay's side:
+Kangentic's Umami analytics shares this server and nothing else. It lives in its own repo,
+[Kangentic/analytics](https://github.com/Kangentic/analytics) (runbook: `kangentic/README.md`
+there), runs as its own box user `analytics`, and provisions and deploys itself. This repo holds no
+analytics code, key or workflow. What analytics relies on that stays relay-owned:
 
-- A relay deploy's `--remove-orphans`, rollback and `docker image prune -af` cannot touch it (the
-  analytics README's "Next to the relay" table says why), and nothing under `analytics/` is in this
-  deploy's skip gate, so analytics changes never recreate the relay.
-- `provision.sh` rewrites `authorized_keys` wholesale. It now also writes the analytics CI key's
-  forced-command line from `RELAY_ANALYTICS_CI_PUBKEY_FILE` (default `./analytics-ci-deploy.pub`),
-  and refuses to run when that file is missing but the box already carries the line, so a rebuild
-  never cuts analytics deploys off silently. `RELAY_ANALYTICS_CI_PUBKEY_FILE=none` drops it on
-  purpose.
-- `provision.sh` also installs `/opt/analytics` and reattaches and mounts the `analytics-data`
-  volume at `/mnt/analytics` (`nofail`, so a missing volume never holds up the relay's boot). It
-  never formats it.
+- **No swap for any container.** The systemd drop-in
+  `/etc/systemd/system/docker-.scope.d/90-kangentic-relay.conf` (`MemorySwapMax=0`) applies to
+  every `docker-*.scope` on the box, analytics' containers included. `infra/hetzner/cloud-init.yaml`
+  writes it on a new box, and `scripts/deploy/deploy.sh` (`pin_no_swap_for_containers`) ensures it
+  on every relay deploy.
+- **The relay deploy's image prune.** After each successful relay deploy,
+  `docker image prune -af --filter until=168h` removes images older than a week that no container
+  uses, running or stopped, so an image analytics is running survives it. The one gap: an image an
+  analytics deploy pulled but has not started yet can be pruned in between, and its next
+  `compose up` pulls it again.
+- **The relay deploy's compose project.** `--remove-orphans` and the rollback act on compose
+  project `compose` only, so a stack under another project name is never one of its orphans.
+- **Hetzner labels.** The `analytics-data` volume and the `relay-analytics-backups` Storage Box sit
+  in the relay's Hetzner project and carry `project=relay` as well as `role=analytics`, so anything
+  that selects resources by `project=relay` matches them too.
+- **Rebuild order.** A box rebuild runs this repo's `infra/hetzner/provision.sh` first, then
+  analytics' `kangentic/deploy/install-box.sh`. `provision.sh` knows nothing of analytics: it
+  rewrites the deploy user's `authorized_keys` to hold only the admin key and the relay's CI key,
+  and it never attaches or mounts the analytics volume.
 
 ## What was deliberately not built
 
