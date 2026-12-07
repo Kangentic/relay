@@ -446,12 +446,25 @@ here stops that, so "Users" reads above the number of installs.
   every Aptabase session that carried no `clientId` as its own anonymous user: 332 of them in the
   week to 2026-12-06 alone, all on releases before 0.70, the newest at 2026-12-06 15:20 UTC. Live
   clients have sent an install id on every event since. Each counts as one user in any range that
-  reaches back into the import, so a rolling range is clear of them once its start passes
-  2026-12-06 15:20 UTC: the 24-hour view from 2026-12-07 15:20 UTC, the 7-day view from 2026-12-13
-  and a 30-day view from 2027-01-05. Only an all-time range keeps them for good. Desktop's
-  week-over-week change reads as a fall until about 2026-12-20, when the previous week clears too.
+  reaches back into the import, so a range is clear of them once its start passes that time. With
+  the ranges aligned as below, Last 24 hours is clear from 16:00 UTC on 2026-12-07, Last 7 days
+  from 2026-12-14 and Last 30 days from 2027-01-06, the last two by the viewer's own calendar.
+  Only an all-time range keeps them for good. Desktop's change against the previous period reads
+  as a fall until that period clears too: from 17:00 UTC on 2026-12-08 for Last 24 hours, and
+  about 2026-12-22 for Last 7 days. The ranges start in the viewer's own zone, so east of UTC+8,
+  where 15:20 UTC is already 2026-12-07, the calendar dates are each a day later, and in a zone 45
+  minutes off the hour (Nepal, Chatham) the UTC times are each a quarter hour later.
 
-For exact installs, count `distinct_id` over the read-only role or MCP.
+**The ranges are aligned, not rolling** (Umami 3.5.1, `parseDateRange` in `src/lib/date.ts`).
+Last 24 hours runs from the top of the hour 24 hours ago to the end of this hour, so up to 25
+hours. Last 7 days and Last 30 days run from midnight 7 or 30 days ago, in the viewer's time zone,
+to the end of today: 8 and 31 calendar days. A count by hand over a rolling window therefore reads
+lower than the board. Measured 2026-12-07 00:36 UTC, Desktop read 101 users over the board's Last
+24 hours against 97 over a rolling 24 hours, and 577 over the 8 days its Last 7 days covers
+against 514 over seven.
+
+For exact installs, count `distinct_id` over the read-only role or MCP, over the window the board
+uses: the 101 above were 41 installs.
 
 ## The 13-month id swap
 
