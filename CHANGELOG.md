@@ -38,7 +38,9 @@ All notable changes to this project are documented in this file. The format is b
     such as home and work.
   - The Aptabase import added 332 sessions with no install id in that week alone. Each counts as a
     user in any range that reaches back into the import, and Desktop's week-over-week change reads
-    as a fall until about 2026-12-20.
+    as a fall until about 2026-12-22.
+  - Umami's ranges are aligned, not rolling: Last 24 hours covers up to 25 hours and Last 7 days
+    covers 8 calendar days, so a count by hand over a rolling window reads lower than the board.
   - Upstream, umami-software/umami#4860 asks for counting by install id. The runbook says what to
     do if it lands, and the two fallbacks if it does not.
   - Docs and comments only.
