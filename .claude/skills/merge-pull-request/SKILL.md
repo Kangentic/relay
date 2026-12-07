@@ -154,10 +154,11 @@ Summarize:
 
 ## Outcome line
 
-The Merge column's two turn-end automations (`kangentic.json`) are Text matches: each time a turn
+The Merge column's three turn-end automations (`kangentic.json`) are Text matches: each time a turn
 ends here they read the last line of your final message that still has a word in it, ignoring
-case, punctuation and markdown. "Finish" moves the task to **Release** when that line reads
-`PR: merged`, and "Back to Testing" moves it to Testing when it reads `PR: checks red`. The lines
+case, punctuation and markdown. "On to Release" moves the task to **Release** when that line reads
+`PR: merged`, and "Back to Testing" moves it to Testing when it reads `PR: checks red`. The third,
+"Hold for a batch release", is the `no-release` exception below. The lines
 are a contract, so this section and those rows change together:
 `test/boardTurnEndContracts.test.ts` fails when they drift.
 

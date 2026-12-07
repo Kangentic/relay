@@ -455,7 +455,7 @@ describe('board turn-end contracts: Merge', () => {
     const skill = readRepositoryFile(skillPath);
     const reportStep = sectionOf(skill, skillPath, '## Step 5 - Report');
     expectTextIn(reportStep, `${skillPath} Step 5`, `\`${finalLineOf('Merge', 'On to Release')}\``);
-    expectTextIn(sectionOf(skill, skillPath, '## Outcome line'), `${skillPath} Outcome line`, '"Finish"');
+    expectTextIn(sectionOf(skill, skillPath, '## Outcome line'), `${skillPath} Outcome line`, '"On to Release"');
   });
 
   it('has /merge-pull-request print the Back to Testing line in its re-verify step', () => {

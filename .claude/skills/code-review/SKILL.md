@@ -345,8 +345,8 @@ confirm green. Never run the full suite; that is `/pull-request`'s job on CI.
 
 The test must assert the post-fix behavior such that reverting the change fails it. Where the
 change is localized, briefly toggle the fix to confirm the test goes red, then restore it. If a
-hole cannot be pinned without a large new fixture, it is a `followUp`, not a skip. Never leave a
-red or `.skip` test behind.
+hole cannot be pinned without a large new fixture, it is a `blocked` finding with a `step`, not a
+skip. Never leave a red or `.skip` test behind.
 
 Tests are committed with the rest of the pass (Step 8); they are new untracked files, so they
 always fall on the committable side of the set rule.
@@ -495,10 +495,6 @@ whether a finding is fixed: every verified finding is.
 
 | # | Location | What this pass tried | Step for a person or the task agent |
 |---|----------|----------------------|--------------------------------------|
-
-### Follow-up task
-
-<board id>, N items: <titles>. Or: None.
 
 ### Committed
 

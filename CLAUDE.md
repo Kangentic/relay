@@ -30,11 +30,6 @@ project with its own board, worktrees, and skills - not a subdirectory of the de
 - **Build:** `tsc` (no bundler)
 - **Tests:** Vitest, two workspace projects (`unit`, `integration`)
 - **Deploy:** Docker (multi-stage, non-root runtime), docker-compose, GitHub Actions CI
-- **Analytics (`analytics/`, not the relay):** the stock Umami image, Postgres 17 and cloudflared,
-  run on the relay's box as their own compose project with their own workflow
-  (`.github/workflows/analytics.yml`), CI key and runbook (`analytics/README.md`). It adds no npm
-  dependency and nothing the relay's image or `src/**` sees. Its tests are `node:test` files under
-  `analytics/test/`, outside Vitest's `test/**` include, run by its own workflow.
 - **Node:** pinned 22 (`.node-version`, `.nvmrc`); `engines.node ^20.19.0 || ^22.13.0`, made a
   hard install failure by `.npmrc`'s `engine-strict=true` (see "Node 22 is required" under
   Testing). The range is derived, not chosen: it is the intersection of every installed package's
@@ -82,20 +77,7 @@ scripts/
   originLegStalls.mjs # edge-to-relay time of every traced dial, dated by CF-Ray; stall episodes by day/colo
   review-verdict.mjs  # /code-review's Ready-or-Blocked verdict + commit ledger, computed from findings.json
   lib/is-entrypoint.mjs  # realpath-based "was this module the entry script", so a test can import one
-analytics/            # Umami on the relay box, fenced; its own compose project, workflow and runbook
-  compose.yml         # name: analytics; db, umami, tunnel, one-shot jobs; hard caps, no swap, no ports
-  umami/en-GB.json    # label file ("app" for "website", "Users" for "Visitors"), generated
-  deploy/             # the analytics CI key's forced-command wrapper, and the on-box deploy.sh
-  systemd/            # nightly backup and monthly 13-month id swap timers
-  scripts/            # backup, restore, rekey, delete-install (bash); setup, replay, rename (node)
-  sql/                # read-only role, id swap, delete one install, their identity guard
-  test/               # node:test: compose invariants, board definitions, and jobs against a throwaway stack
 ```
-
-**Nothing under `analytics/` may reach the relay's deploy path.** A change to `.dockerignore`,
-`package*.json`, `tsconfig*`, `src/` or `infra/compose/` recreates the relay on its next release,
-and the relay's `deploy.sh` must never learn the `analytics` project name. Keep the two stacks
-independent in both directions; `analytics/README.md`, "Next to the relay", lists what holds that.
 
 ## Commands
 
