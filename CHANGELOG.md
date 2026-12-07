@@ -31,6 +31,18 @@ All notable changes to this project are documented in this file. The format is b
     `@kangentic/branding` and sends every other domain to DuckDuckGo.
   - Only the analytics stack changes; the relay does not.
 
+- **The analytics runbook says how far "Users" is from installs (`analytics/README.md`, "How
+  "Users" counts").**
+  - Measured on 2026-12-06, live desktop traffic ran about 1.4 sessions per install. No extra
+    session changed city, so the cause is a new address within one city, on one network or on two
+    such as home and work.
+  - The Aptabase import added 332 sessions with no install id in that week alone. Each counts as a
+    user in any range that reaches back into the import, and Desktop's week-over-week change reads
+    as a fall until about 2026-12-20.
+  - Upstream, umami-software/umami#4860 asks for counting by install id. The runbook says what to
+    do if it lands, and the two fallbacks if it does not.
+  - Docs and comments only.
+
 ## [0.5.1] - 2026-12-04
 
 **Deploy note:** the release's version bump in `package.json` trips the deploy's skip gate, so the

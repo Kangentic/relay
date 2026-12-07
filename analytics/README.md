@@ -427,8 +427,31 @@ task #26, recommended over (a) accepting it and (b) fixing only the User-Agent):
   nothing (Umami keeps only the browser's name). Not a fixed `ip` in the payload: Umami then
   geolocates that address instead of reading Cloudflare's country, so desktop country would go.
 
-What remains: one install on two networks (a laptop at home and at work) counts twice. For exact
-installs, count `distinct_id` over the read-only role or MCP.
+What remains: Umami still starts a new session whenever an install's address changes, and nothing
+here stops that, so "Users" reads above the number of installs.
+
+- **How far, measured 2026-12-06** over the view-only `mcp` key: live 0.70.0 desktop traffic ran 43
+  sessions from 31 installs in a week, about 1.4 per install. None of the extra sessions changed
+  city, so trips out of town do not explain them, but a city check cannot tell the rest apart: an
+  address that changes on one network (IPv6 temporary addresses, a new DHCP lease) and a laptop
+  moving between home and work in the same city both fit. Phones will split more often, between
+  Wi-Fi and cellular; their User-Agent is fixed per device kind, so the address is the only cause
+  there.
+- **Upstream:** umami-software/umami#4860 (2026-12-06) asks for an opt-in flag that keys a session
+  on the distinct id alone when one is sent, as Umami 3.0 did before its 3.3 change for #3752 put
+  the address and User-Agent back into the hash. kangentic-relay task #32 tracks it: what to do if
+  it lands, and the two fallbacks if it does not (an image of our own carrying that change, or a
+  job that folds each install's sessions into one).
+- **The imported Aptabase history** (task #28) adds users no install id can fold. The import sent
+  every Aptabase session that carried no `clientId` as its own anonymous user: 332 of them in the
+  week to 2026-12-06 alone, all on releases before 0.70, the newest at 2026-12-06 15:20 UTC. Live
+  clients have sent an install id on every event since. Each counts as one user in any range that
+  reaches back into the import, so a rolling range is clear of them once its start passes
+  2026-12-06 15:20 UTC: the 24-hour view from 2026-12-07 15:20 UTC, the 7-day view from 2026-12-13
+  and a 30-day view from 2027-01-05. Only an all-time range keeps them for good. Desktop's
+  week-over-week change reads as a fall until about 2026-12-20, when the previous week clears too.
+
+For exact installs, count `distinct_id` over the read-only role or MCP.
 
 ## The 13-month id swap
 
