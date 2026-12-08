@@ -108,6 +108,7 @@ jobs:
           # Not a secret, but the address Cloudflare proxies is not for the
           # public run log either, and the later steps print it in their env
           # blocks. Masked before it becomes an output, so they print ***.
+          # test/workflowExposure.test.ts fails if this order ever flips.
           echo "::add-mask::$ip"
           echo "ip=$ip" >> "$GITHUB_OUTPUT"
           echo "found=true" >> "$GITHUB_OUTPUT"
@@ -123,6 +124,10 @@ jobs:
 
       - name: Push .env and Origin CA cert/key to the box
         if: steps.server.outputs.found == 'true'
+        # This repository is public, and so is this log. An env block prints
+        # here, and GitHub masks only secrets, so every `vars.` read below has
+        # a value that is public by design. test/workflowExposure.test.ts holds
+        # that allowlist: anything else a step reads must be a secret.
         env:
           DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
           DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
@@ -212,6 +217,7 @@ jobs:
             -p "${DEPLOY_SSH_PORT:-22}" \
             "$DEPLOY_SSH_USER@$SERVER_IP" \
             deploy "$IMAGE_TAG" "$GIT_REF" "$DRILL"
+        # Printed in the public log too; see the comment on the step above.
         env:
           DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
           DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}

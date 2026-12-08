@@ -24,7 +24,7 @@ What is load-bearing at each layer, and why:
 |---|---|
 | Caddy `trusted_proxies` plus `header_up` overwrite of `CF-Connecting-IP` and `X-Forwarded-For` | Header authenticity, and pinning the trusted hop to exactly Caddy. The relay now fails closed on an empty `TRUSTED_PROXY_CIDRS` on its own (see below), so this layer is defense in depth, not the only fix. |
 | `TRUST_PROXY=true` with `TRUSTED_PROXY_CIDRS` pinned to the `edge` network subnet | The relay trusts exactly one hop: Caddy. Not Cloudflare's ranges - the relay's socket peer is always Caddy, never Cloudflare directly. |
-| Hetzner firewall, 80/443 restricted to Cloudflare's published ranges | Reachability and origin-IP hiding. This is what makes the Caddy layer's header authenticity actually mean something - without it, anyone who learns the origin IP could dial in directly and forge headers themselves. |
+| Hetzner firewall, 80/443 restricted to Cloudflare's published ranges | Reachability. This is what makes the Caddy layer's header authenticity actually mean something - without it, anyone who learns the origin IP could dial in directly and forge headers themselves. **Treat the origin IP as known**, not hidden: deploy logs in this public repository printed it from July to November 2026, and a deleted log does not undo a copy. The firewall and key-only SSH are the control, never the address's secrecy. |
 | Caddy's strict `Host` match (its default behavior) | Free protection against another Cloudflare customer aiming their zone at this IP. |
 
 **Why `TRUSTED_PROXY_CIDRS` is the Docker bridge subnet, not Cloudflare's ranges.** In
@@ -99,6 +99,15 @@ net.
 
 ## Secrets and variables
 
+This repository is public, and so is every Actions run log. GitHub masks only secrets: a
+variable's value, and any step output, prints in plain text wherever a step's `env:` block or
+script reads it. So a value is a variable here only when it is already public by design, and
+`test/workflowExposure.test.ts` fails on any `vars.` read outside its allowlist, on a name these
+tables give a different kind or environment from the one the workflow reads it as, and on a
+command trace (`set -x`, `ssh -v`) in a workflow or deploy script. The box's address is a step
+output, masked before it becomes one (`deploy.yml`, "Resolve server by Hetzner label"); the same
+test pins that order.
+
 ### `production` environment
 
 | Secret | Purpose |
@@ -113,8 +122,8 @@ net.
 
 | Variable | Value | Purpose |
 |---|---|---|
-| `DEPLOY_SSH_USER` | `deploy` | |
-| `DEPLOY_SSH_PORT` | `22` | |
+| `DEPLOY_SSH_USER` | `deploy` | Public by design: `infra/hetzner/cloud-init.yaml` creates this user, and the runbooks name it. A secret would mask every "deploy" in the log. |
+| `DEPLOY_SSH_PORT` | `22` | Public by design: sshd's default. A secret would mask every "22" in the log, timestamps included. |
 | `HCLOUD_SERVER_SELECTOR` | `project=relay,env=production` | Resolves the box by label, not a numeric ID that changes on rebuild |
 | `RELAY_PUBLIC_HOSTNAME` | `relay-ashburn-us-east.kangentic.com` | Written into `.env` as `RELAY_HOSTNAME` for Caddy's site block |
 | `RELAY_PUBLIC_HOSTNAME_ALIAS` | `relay.kangentic.com` | Written into `.env` as `RELAY_HOSTNAME_ALIAS`. **Required, not optional** - Caddy only routes a Host header matching one of a site block's own configured addresses, so the short CNAME needs to be listed explicitly in `infra/compose/Caddyfile.prod` or it gets a 200 with an empty body despite the CNAME resolving and the TLS handshake succeeding (the wildcard Origin CA cert covers it fine; only the HTTP-layer Host match was missing). This exact gap shipped once - see the Caddyfile's own comment. |
@@ -281,6 +290,13 @@ serving container id changed, its image digest matches what was just pulled, and
 healthcheck and a direct host probe on `127.0.0.1:8080` report healthy. The first condition alone
 would pass against the old container still answering 200, which is why `/healthz` cannot be trusted
 in isolation.
+
+**A failed gate keeps the relay's log on the box.** Before rolling back, `deploy.sh` prints the
+failed container's status, exit code and health into the deploy's log, and writes its last 200
+log lines to `/opt/relay/state/deploy-failure.log` (mode 0600, readable by `deploy` only), never
+to the run log, which is public. That container was serving real traffic, and a crash prints
+free text. Read it with `ssh deploy@<box> cat /opt/relay/state/deploy-failure.log`; the next
+failed gate overwrites it.
 
 **A deploy that does change something recreates the relay container exactly once.** Caddy declares
 `depends_on: [relay]`, so the `docker compose up -d caddy` that guarantees Caddy exists on a cold
@@ -672,8 +688,10 @@ unconditionally) and redeploy so Caddy's `trusted_proxies` picks up the new list
 See `infra/cloudflare/origin-ca.md`. Nominal life is 15 years - nobody will remember on their own.
 `scripts/deploy/deploy.sh` does not currently assert an expiry threshold itself; the check happens
 inside the deploy but is not yet a hard gate. If the repo goes quiet with no deploys for a long
-stretch, check manually: `ssh deploy@relay-ashburn-us-east.kangentic.com "openssl x509 -in
-/opt/relay/secrets/origin.crt -noout -enddate"`.
+stretch, check manually: `ssh deploy@<box> "openssl x509 -in /opt/relay/secrets/origin.crt
+-noout -enddate"`. `<box>` is the server's own address, since both public hostnames are proxied
+and refuse SSH. Keep them proxied: a record switched to DNS-only to make SSH work publishes the
+origin's address.
 
 ## Analytics on the same box
 
@@ -694,7 +712,7 @@ analytics code, key or workflow. What analytics relies on that stays relay-owned
   `compose up` pulls it again.
 - **The relay deploy's compose project.** `--remove-orphans` and the rollback act on compose
   project `compose` only, so a stack under another project name is never one of its orphans.
-- **Hetzner labels.** The `analytics-data` volume and the `relay-analytics-backups` Storage Box sit
+- **Hetzner labels.** The `analytics-data` volume and the `analytics-backups` Storage Box sit
   in the relay's Hetzner project and carry `project=relay` as well as `role=analytics`, so anything
   that selects resources by `project=relay` matches them too.
 - **Rebuild order.** A box rebuild runs this repo's `infra/hetzner/provision.sh` first, then

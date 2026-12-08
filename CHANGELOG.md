@@ -14,6 +14,35 @@ All notable changes to this project are documented in this file. The format is b
   deploys the stack itself, as its own box user, and shares only the server with the relay
   (`infra/README.md`, "Analytics on the same box"). Nothing about the relay changes.
 
+### Security
+
+- **The box's address is treated as public, and the logs that still showed it are gone.** This
+  repository is public, and so are its Actions logs, where GitHub masks only secrets. Until the
+  2026-11-12 fix that masks it, every deploy printed the server's address in two steps' env
+  blocks. The five run logs still live with it were deleted (logs only; the runs remain), but
+  older ones were readable from July, so the runbook now says to treat the address as known: the
+  firewall (80/443 to Cloudflare's ranges only) and key-only SSH are what protect the origin, and
+  neither changes. `DEPLOY_SSH_USER` and `DEPLOY_SSH_PORT` stay variables, public by design:
+  this repository already publishes both, and a secret would mask every "deploy" and "22" in
+  the log.
+- **A failed deploy keeps the relay's log on the box.** When the health gate failed,
+  `scripts/deploy/deploy.sh` printed the failed container's last 200 log lines into the public
+  deploy log. That container was serving real traffic, and a crash prints free text. The log now
+  shows the container's status, exit code and health, and the lines go to
+  `/opt/relay/state/deploy-failure.log` (mode 0600) on the box. This takes effect from the next
+  release's deploy, which runs the new script. The box runs the `deploy.sh` of whatever ref it
+  checks out, so a `workflow_dispatch` that passes an older `git_ref` (a rollback to a tag from
+  before this release) still prints the old way if its gate fails.
+- **`test/workflowExposure.test.ts` holds what a public log can show.** It fails when a workflow
+  reads a variable outside its allowlist of public-by-design values (or the whole `vars`
+  context), when `infra/README.md`'s tables give a secret or variable a different kind or
+  environment from the one the workflow reads it as, when a workflow or deploy script traces its
+  commands (`set -x`, `bash -x`, `ssh -v`), when `deploy.sh` sends a container log anywhere but
+  its file on the box, and when `deploy.yml` stops masking the address before it becomes a step
+  output. Ported from the same check in Kangentic/analytics, which shares the box.
+- **The runbooks no longer tell anyone to SSH to a public hostname.** Both are proxied and refuse
+  SSH, so the runbooks name `<box>` instead and say to keep both records proxied.
+
 ## [0.5.1] - 2026-12-04
 
 **Deploy note:** the release's version bump in `package.json` trips the deploy's skip gate, so the
