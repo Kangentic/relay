@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-07
+
+**Deploy note:** the release's version bump in `package.json` trips the deploy's skip gate, so the
+relay container is recreated once: live sessions drop and reconnect. Nothing else about the relay
+changes. Operators: after a failed health gate, read the relay's log on the box, in
+`/opt/relay/state/deploy-failure.log`, not in the run log.
+
 ### Changed
 
 - **The analytics stack moved to its own repo, Kangentic/analytics.** `analytics/`, its two
