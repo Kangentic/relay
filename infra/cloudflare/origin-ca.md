@@ -50,9 +50,14 @@ If the repo goes quiet for a stretch with no deploys, run this manually as
 a fallback:
 
 ```
-ssh deploy@relay-ashburn-us-east.kangentic.com \
+ssh deploy@<box> \
   "openssl x509 -in /opt/relay/secrets/origin.crt -noout -enddate"
 ```
+
+`<box>` is the server's own address. Both public hostnames are proxied
+through Cloudflare and refuse SSH, and they must stay proxied: switching a
+record to DNS-only to make this command work would publish the origin's
+address.
 
 To rotate: repeat the minting steps above for a new certificate, update
 the two GitHub environment secrets, then trigger a manual deploy

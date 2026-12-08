@@ -66,6 +66,8 @@ test/
   blindness.test.ts   # asserts src/** never imports @kangentic/protocol at runtime
   fixtures/           # child processes for crashReporting.process.test.ts (crash, scrub-over-the-wire)
   engines.test.ts     # engines.node stays inside every installed package's own Node range
+  workflowExposure.test.ts  # what the public Actions logs may show: vars allowlist, README kinds,
+                      #   no command traces, rollback log kept on the box, the box address masked
   *.test.ts           # one file per module, matching src/ 1:1
 scripts/
   loadTest.mjs        # load-test harness: N slot pairs x M frames x S bytes against a dedicated instance

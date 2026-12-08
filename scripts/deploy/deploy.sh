@@ -30,6 +30,12 @@ state_dir="/opt/relay/state"
 last_good_file="$state_dir/last_good"
 last_env_file="$state_dir/last_env_sha256"
 last_caddy_file="$state_dir/last_caddy_sha256"
+# A failed health gate's relay log goes here, never into this script's output:
+# that output streams into the deploy's Actions log, which is public because
+# the repository is. The relay's own lines carry no IP and no raw slot id, but
+# a crash prints free text, the reason crash reporting masks IPs and slot-shaped
+# hex. Written under umask 077, so only the deploy user can read it.
+deploy_failure_log="$state_dir/deploy-failure.log"
 caddy_config_path="/etc/caddy/compose/Caddyfile.prod"
 
 drill_args=()
@@ -309,7 +315,13 @@ new_digest="$(docker image inspect "$RELAY_IMAGE_REF" --format '{{index .RepoDig
 
 rollback() {
   echo "health gate failed, rolling back" >&2
-  docker logs --tail 200 "$(compose ps -q relay || true)" 2>&1 | tail -200 || true
+  local failed_container_id; failed_container_id="$(compose ps -q relay || true)"
+  if [ -n "$failed_container_id" ]; then
+    docker inspect "$failed_container_id" \
+      --format 'failed relay container: status={{.State.Status}} exit={{.State.ExitCode}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' >&2 || true
+    (umask 077; docker logs --tail 200 "$failed_container_id" > "$deploy_failure_log" 2>&1) || true
+    echo "its last 200 log lines are on the box in $deploy_failure_log, not in this public log" >&2
+  fi
 
   if [ -z "$prev_digest" ]; then
     echo "no previous deployment to roll back to (this was the first deploy) - leaving the failed state for investigation" >&2

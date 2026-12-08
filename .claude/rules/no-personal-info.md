@@ -7,8 +7,8 @@ leak personal data and break on other machines.
 
 Never hardcode personal or machine-specific values in committed code, tests, scripts, or docs:
 
-- No personal usernames, emails, or home-directory paths (e.g. `C:\Users\tyler`,
-  `/Users/tyler`). Use generic placeholders like `C:\Users\dev` or `/home/dev` in tests and
+- No personal usernames, emails, or home-directory paths (e.g. `C:\Users\<name>`,
+  `/Users/<name>`). Use generic placeholders like `C:\Users\dev` or `/home/dev` in tests and
   examples.
 - No machine-specific absolute paths. Derive paths at runtime (env vars, `path.join`, config)
   instead of hardcoding them.
